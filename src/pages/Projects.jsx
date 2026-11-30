@@ -1,27 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   Plus, X, Pencil, Trash2, FolderKanban, Calendar, Wallet, ArrowRight,
-  ChevronDown, SearchX, AlertCircle,
+  ChevronDown, SearchX, AlertCircle, Filter, RotateCcw, Loader2,
 } from 'lucide-react'
 import SearchFilter from '../components/SearchFilter'
 import toast from 'react-hot-toast'
+import { motion, AnimatePresence } from 'framer-motion'
 
 /* ============================================================
-   STYLE TOKENS
+   DESIGN TOKENS — synced with Customers.jsx
    ============================================================ */
-const CARD =
-  'rounded-2xl border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-zinc-800/80 dark:bg-zinc-900'
-
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-zinc-950'
+const EASE = [0.22, 1, 0.36, 1]
 const INPUT =
-  'w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-100 dark:[color-scheme:dark]'
+  'w-full px-3 py-2.5 text-sm rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all'
+const LABEL = 'block text-[13px] font-medium text-zinc-700 dark:text-zinc-300 mb-1.5'
+const TH = 'px-4 py-3 text-[10px] font-mono font-medium uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500'
+const CARD = 'bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 shadow-card overflow-hidden'
 
-const TH =
-  'px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400'
-
-const ICON_BTN =
-  'rounded-lg p-2 text-zinc-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-400'
-
+/* ============================================================
+   CONSTANTS
+   ============================================================ */
 const EMPTY_FORM = {
   name: '', description: '', status: 'planning', start_date: '', end_date: '', budget: '',
 }
@@ -65,8 +65,6 @@ const statusLabel = (status) =>
 /* ============================================================
    DATE & FORMAT HELPERS
    ============================================================ */
-
-// Parse 'YYYY-MM-DD' as a local calendar date (avoids UTC off-by-one)
 function parseDate(value) {
   if (!value) return null
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
@@ -97,7 +95,6 @@ function isOverdue(project, today) {
   return Boolean(end) && end < today && project.status !== 'completed'
 }
 
-// Percentage of the timeline elapsed, or null when dates are missing or invalid
 function timelineProgress(project, today) {
   const start = parseDate(project.start_date)
   const end = parseDate(project.end_date)
@@ -133,22 +130,16 @@ function ProjectMark({ className = '' }) {
 
 function RowActions({ name, onEdit, onDelete }) {
   return (
-    <div className="flex items-center justify-end gap-0.5">
+    <div className="flex justify-end gap-1">
       <button
-        type="button"
-        onClick={onEdit}
-        title="Edit"
-        aria-label={`Edit ${name || 'project'}`}
-        className={`${ICON_BTN} hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-400`}
+        type="button" onClick={onEdit} title="Edit" aria-label={`Edit ${name || 'project'}`}
+        className={`p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors ${FOCUS}`}
       >
         <Pencil size={15} />
       </button>
       <button
-        type="button"
-        onClick={onDelete}
-        title="Delete"
-        aria-label={`Delete ${name || 'project'}`}
-        className={`${ICON_BTN} hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10 dark:hover:text-rose-400`}
+        type="button" onClick={onDelete} title="Delete" aria-label={`Delete ${name || 'project'}`}
+        className={`p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors ${FOCUS}`}
       >
         <Trash2 size={15} />
       </button>
@@ -179,11 +170,8 @@ function TimelineCell({ project, today }) {
       {progress !== null && (
         <div className="mt-2 flex items-center gap-2">
           <div
-            role="progressbar"
-            aria-label="Timeline progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress}
+            role="progressbar" aria-label="Timeline progress"
+            aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}
             className="h-1 flex-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"
           >
             <div
@@ -191,7 +179,7 @@ function TimelineCell({ project, today }) {
               style={{ width: `${progress}%` }}
             />
           </div>
-          <span className="w-8 text-right text-[10px] font-medium tabular-nums text-zinc-400">{progress}%</span>
+          <span className="w-10 text-right text-[10px] font-medium tabular-nums text-zinc-400">{progress}%</span>
         </div>
       )}
     </div>
@@ -207,32 +195,21 @@ function BudgetCell({ value }) {
   )
 }
 
-function FieldLabel({ htmlFor, icon: Icon, optional = false, children }) {
-  return (
-    <label
-      htmlFor={htmlFor}
-      className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-zinc-700 dark:text-zinc-300"
-    >
-      {Icon && <Icon size={13} className="text-zinc-400" aria-hidden="true" />}
-      {children}
-      {optional && <span className="font-normal text-zinc-400">(optional)</span>}
-    </label>
-  )
-}
-
-function SelectField({ id, label, icon, children, ...props }) {
+function SelectField({ id, label, icon: Icon, optional = false, children, ...props }) {
   return (
     <div>
-      <FieldLabel htmlFor={id} icon={icon}>{label}</FieldLabel>
+      <label htmlFor={id} className={LABEL}>
+        <span className="inline-flex items-center gap-1.5">
+          {Icon && <Icon size={13} className="text-zinc-400" aria-hidden="true" />}
+          {label}
+          {optional && <span className="text-zinc-400 font-normal">(optional)</span>}
+        </span>
+      </label>
       <div className="relative">
         <select id={id} className={`${INPUT} appearance-none pr-9`} {...props}>
           {children}
         </select>
-        <ChevronDown
-          size={15}
-          aria-hidden="true"
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
-        />
+        <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400" />
       </div>
     </div>
   )
@@ -265,19 +242,54 @@ function EmptyState({ hasAnyProjects, showClear, onClear }) {
         {hasAnyProjects ? 'No projects match your filters' : 'No projects yet'}
       </p>
       <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-        {hasAnyProjects
-          ? 'Try a different search term or status.'
-          : 'Create your first project to start tracking delivery.'}
+        {hasAnyProjects ? 'Try a different search term or status.' : 'Create your first project to start tracking delivery.'}
       </p>
       {showClear && (
-        <button
-          type="button"
-          onClick={onClear}
-          className="mt-3 rounded-lg px-2 py-1 text-sm font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-400 dark:hover:bg-indigo-500/10"
-        >
-          Clear filters
+        <button type="button" onClick={onClear} className={`mt-3 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 dark:text-indigo-400 dark:hover:bg-indigo-500/10 ${FOCUS}`}>
+          <RotateCcw size={13} aria-hidden="true" /> Clear filters
         </button>
       )}
+    </div>
+  )
+}
+
+function PortfolioSummary({ projects, today }) {
+  const total = projects.length
+  if (total === 0) return null
+  const totalBudget = projects.reduce((sum, p) => {
+    const n = Number(p.budget)
+    return sum + (Number.isNaN(n) ? 0 : n)
+  }, 0)
+  const overdue = projects.filter((p) => isOverdue(p, today)).length
+  const inProgress = projects.filter((p) => p.status === 'in_progress').length
+  const completed = projects.filter((p) => p.status === 'completed').length
+
+  return (
+    <div className="border-b border-zinc-200/70 bg-zinc-50/40 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/20">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+        <span className="font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Portfolio</span>
+        <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+          <Wallet size={11} aria-hidden="true" className="text-zinc-400" />
+          <span>Total budget</span>
+          <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{formatBudget(totalBudget)}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-blue-500" aria-hidden="true" />
+          <span>In progress</span>
+          <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{inProgress}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+          <span>Completed</span>
+          <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{completed}</span>
+        </span>
+        {overdue > 0 && (
+          <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+            <AlertCircle size={11} aria-hidden="true" />
+            <span className="font-medium">{overdue} overdue</span>
+          </span>
+        )}
+      </div>
     </div>
   )
 }
@@ -292,6 +304,9 @@ export default function Projects() {
   const [editingId, setEditingId] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [formData, setFormData] = useState(EMPTY_FORM)
+
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
 
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -317,11 +332,12 @@ export default function Projects() {
     fetchProjects()
   }, [fetchProjects])
 
-  /* ---------- Modal: Esc to close + scroll lock ---------- */
+  /* ---------- Modal: Esc + scroll lock ---------- */
   useEffect(() => {
-    if (!isModalOpen) return
+    const open = isModalOpen || !!deleteTarget
+    if (!open) return
     const onKey = (e) => {
-      if (e.key === 'Escape' && !submitting) setIsModalOpen(false)
+      if (e.key === 'Escape') { setIsModalOpen(false); setDeleteTarget(null) }
     }
     window.addEventListener('keydown', onKey)
     const prevOverflow = document.body.style.overflow
@@ -330,7 +346,7 @@ export default function Projects() {
       window.removeEventListener('keydown', onKey)
       document.body.style.overflow = prevOverflow
     }
-  }, [isModalOpen, submitting])
+  }, [isModalOpen, deleteTarget])
 
   /* ---------- Modal open ---------- */
   function openModal(project = null) {
@@ -389,19 +405,27 @@ export default function Projects() {
   }
 
   /* ---------- Delete ---------- */
-  async function handleDelete(id) {
-    if (!window.confirm('Delete this project? All associated tasks will also be deleted.')) return
+  function handleDelete(id, name) {
+    setDeleteTarget({ id, name })
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
     try {
-      const { error } = await supabase.from('projects').delete().eq('id', id)
+      const { error } = await supabase.from('projects').delete().eq('id', deleteTarget.id)
       if (error) throw error
       toast.success('Project deleted')
+      setDeleteTarget(null)
       fetchProjects()
     } catch (error) {
       toast.error(error.message)
+    } finally {
+      setDeleting(false)
     }
   }
 
-  /* ---------- Derived: filtering & counts ---------- */
+  /* ---------- Derived ---------- */
   const filteredProjects = useMemo(() => {
     const q = searchTerm.trim().toLowerCase()
     return projects.filter((p) => {
@@ -427,48 +451,62 @@ export default function Projects() {
 
   const today = startOfToday()
 
+  /* ---------- Date cross-validation ---------- */
+  const dateError = (() => {
+    const s = parseDate(formData.start_date)
+    const e = parseDate(formData.end_date)
+    if (s && e && e < s) return 'End date must be after start date.'
+    return null
+  })()
+
   /* ============================================================
      RENDER
      ============================================================ */
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6 pb-12 animate-fade-up">
+    <div className="max-w-[1600px] mx-auto space-y-6 pb-10">
 
       {/* ---------- Header ---------- */}
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-indigo-600 dark:text-indigo-400">
+      <motion.div
+        initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: EASE }}
+        className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4"
+      >
+        <div>
+          <p className="text-[11px] font-mono font-medium uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
             Delivery
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 md:text-3xl dark:text-white">
+          <h1 className="text-[26px] md:text-[32px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1">
             Projects
           </h1>
-          <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
-            <span className="font-medium tabular-nums text-zinc-700 dark:text-zinc-300">{projects.length}</span> total
+          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 flex items-center gap-1.5">
+            <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">{projects.length}</span> total
             {hasActiveFilters && (
               <>
-                <span className="mx-1.5 text-zinc-300 dark:text-zinc-600">·</span>
-                <span className="font-medium tabular-nums text-zinc-700 dark:text-zinc-300">{filteredProjects.length}</span> shown
+                <span className="text-zinc-300 dark:text-zinc-600">·</span>
+                <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">{filteredProjects.length}</span> shown
               </>
             )}
           </p>
         </div>
-
         <button
           type="button"
           onClick={() => openModal()}
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white shadow-sm shadow-indigo-500/20 transition-colors hover:bg-indigo-700 active:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950"
+          className={`inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-medium px-4 py-2.5 rounded-xl shadow-sm shadow-indigo-500/20 active:scale-[0.98] transition-all ${FOCUS}`}
         >
-          <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
-          Add Project
+          <Plus size={16} strokeWidth={2.5} /> Add Project
         </button>
-      </header>
+      </motion.div>
 
-      {/* ---------- Table card (toolbar + body) ---------- */}
-      <section className={`${CARD} overflow-hidden`}>
+      {/* ---------- Table card ---------- */}
+      <section className={CARD}>
+
+        {!loading && projects.length > 0 && (
+          <PortfolioSummary projects={projects} today={today} />
+        )}
 
         {/* Toolbar */}
-        <div className="flex flex-col gap-3 border-b border-zinc-200/70 p-4 lg:flex-row lg:items-center lg:justify-between dark:border-zinc-800">
-          <div className="min-w-0 lg:max-w-md lg:flex-1">
+        <div className="flex flex-col gap-3 border-b border-zinc-200/70 p-4 md:flex-row md:items-center md:justify-between dark:border-zinc-800">
+          <div className="min-w-0 md:max-w-md md:flex-1">
             <SearchFilter
               searchTerm={searchTerm}
               setSearchTerm={setSearchTerm}
@@ -479,30 +517,19 @@ export default function Projects() {
           <div
             role="group"
             aria-label="Filter by status"
-            className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-0.5 lg:mx-0 lg:px-0"
+            className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-0.5 md:mx-0 md:px-0"
           >
             {FILTER_OPTIONS.map((opt) => {
               const active = statusFilter === opt.value
               return (
                 <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setStatusFilter(opt.value)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                    active
-                      ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
-                      : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  key={opt.value} type="button" aria-pressed={active} onClick={() => setStatusFilter(opt.value)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${FOCUS} ${
+                    active ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
                   }`}
                 >
                   {opt.label}
-                  <span
-                    className={`rounded-full px-1.5 text-[10px] tabular-nums ${
-                      active
-                        ? 'bg-white/20 dark:bg-zinc-900/10'
-                        : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
-                    }`}
-                  >
+                  <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${active ? 'bg-white/20 dark:bg-zinc-900/10' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'}`}>
                     {statusCounts[opt.value] ?? 0}
                   </span>
                 </button>
@@ -534,7 +561,7 @@ export default function Projects() {
                         <RowActions
                           name={p.name}
                           onEdit={() => openModal(p)}
-                          onDelete={() => handleDelete(p.id)}
+                          onDelete={() => handleDelete(p.id, p.name)}
                         />
                       </div>
                       <div className="mt-1.5">
@@ -545,7 +572,7 @@ export default function Projects() {
                           {p.description}
                         </p>
                       )}
-                      <div className="mt-3 flex flex-col gap-2.5">
+                      <div className="mt-3 grid grid-cols-1 gap-2.5 xs:grid-cols-2">
                         <BudgetCell value={p.budget} />
                         <TimelineCell project={p} today={today} />
                       </div>
@@ -559,19 +586,21 @@ export default function Projects() {
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[820px] border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-zinc-200/70 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-800/40">
+                  <tr className="bg-zinc-50/70 dark:bg-zinc-800/40 border-b border-zinc-200/70 dark:border-zinc-800">
                     <th scope="col" className={`${TH} pl-5`}>Project</th>
                     <th scope="col" className={TH}>Status</th>
                     <th scope="col" className={TH}>Budget</th>
                     <th scope="col" className={TH}>Timeline</th>
-                    <th scope="col" className={`${TH} pr-5 text-right`}>Actions</th>
+                    <th scope="col" className={`${TH} pr-5 text-right`}>
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                   {filteredProjects.map((p) => (
-                    <tr key={p.id} className="group transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-800/30">
+                    <tr key={p.id} className="group hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition-colors">
                       <td className="py-3 pl-5 pr-4 align-middle">
-                        <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
                           <ProjectMark className="h-9 w-9" />
                           <div className="min-w-0">
                             <p className="max-w-[260px] truncate text-sm font-semibold text-zinc-900 dark:text-white" title={p.name}>
@@ -585,25 +614,15 @@ export default function Projects() {
                           </div>
                         </div>
                       </td>
-
-                      <td className="px-4 py-3 align-middle">
-                        <StatusBadge status={p.status} />
-                      </td>
-
-                      <td className="px-4 py-3 align-middle">
-                        <BudgetCell value={p.budget} />
-                      </td>
-
-                      <td className="px-4 py-3 align-middle">
-                        <TimelineCell project={p} today={today} />
-                      </td>
-
+                      <td className="px-4 py-3 align-middle"><StatusBadge status={p.status} /></td>
+                      <td className="px-4 py-3 align-middle"><BudgetCell value={p.budget} /></td>
+                      <td className="px-4 py-3 align-middle"><TimelineCell project={p} today={today} /></td>
                       <td className="py-3 pl-4 pr-5 align-middle">
-                        <div className="opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                        <div className="opacity-100 sm:opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                           <RowActions
                             name={p.name}
                             onEdit={() => openModal(p)}
-                            onDelete={() => handleDelete(p.id)}
+                            onDelete={() => handleDelete(p.id, p.name)}
                           />
                         </div>
                       </td>
@@ -616,73 +635,74 @@ export default function Projects() {
         )}
       </section>
 
-      {/* ---------- Add / Edit modal ---------- */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/50 backdrop-blur-sm sm:items-center sm:p-4"
-          onClick={(e) => { if (e.target === e.currentTarget && !submitting) setIsModalOpen(false) }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="project-modal-title"
-            className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-zinc-200/70 bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl dark:border-zinc-800 dark:bg-zinc-900"
+      {/* ---------- ADD/EDIT MODAL — Customers style (1:1) ---------- */}
+      <AnimatePresence>
+        {isModalOpen && (
+          <motion.div
+            key="project-modal"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/50 backdrop-blur-sm"
+            onClick={(e) => { if (e.target === e.currentTarget && !submitting) setIsModalOpen(false) }}
           >
-            {/* Header */}
-            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-zinc-200/70 px-5 py-4 dark:border-zinc-800">
-              <div className="min-w-0">
-                <h2 id="project-modal-title" className="text-base font-semibold tracking-tight text-zinc-900 dark:text-white">
-                  {editingId ? 'Edit project' : 'Add project'}
-                </h2>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  {editingId ? 'Update the project details below.' : 'Define scope, budget, and timeline.'}
-                </p>
+            <motion.div
+              initial={{ scale: 0.97, y: 8, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.97, y: 8, opacity: 0 }}
+              transition={{ duration: 0.18, ease: EASE }}
+              role="dialog" aria-modal="true"
+              className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl shadow-zinc-950/20 w-full max-w-md border border-zinc-200/70 dark:border-zinc-800 max-h-[90vh] flex flex-col"
+            >
+              {/* Header — with live icon preview */}
+              <div className="flex justify-between items-start gap-3 p-5 border-b border-zinc-200/70 dark:border-zinc-800 flex-shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <ProjectMark className="h-10 w-10" />
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
+                      {editingId ? 'Edit Project' : 'Add Project'}
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+                      {editingId ? 'Update the project details below.' : 'Define scope, budget, and timeline.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setIsModalOpen(false)}
+                  className={`p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors flex-shrink-0 ${FOCUS}`}
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                aria-label="Close"
-                className="-mr-1 rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
 
-            <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col" aria-busy={submitting}>
-              {/* Scrollable fields */}
-              <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
+              {/* Form */}
+              <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
+
                 <div>
-                  <FieldLabel htmlFor="proj-name">Project name</FieldLabel>
+                  <label htmlFor="proj-name" className={LABEL}>Project Name</label>
                   <input
-                    id="proj-name"
-                    required
-                    autoFocus
-                    type="text"
-                    value={formData.name}
+                    id="proj-name" required autoFocus type="text" value={formData.name}
                     onChange={setField('name')}
-                    placeholder="e.g. Marina Tower Launch"
                     className={INPUT}
+                    placeholder="e.g. Marina Tower Launch"
                   />
                 </div>
 
                 <div>
-                  <FieldLabel htmlFor="proj-description">Description</FieldLabel>
+                  <label htmlFor="proj-description" className={LABEL}>
+                    Description <span className="text-zinc-400 font-normal">(optional)</span>
+                  </label>
                   <textarea
-                    id="proj-description"
-                    rows={3}
-                    value={formData.description}
+                    id="proj-description" rows="3" value={formData.description}
                     onChange={setField('description')}
-                    placeholder="Short summary of the project…"
                     className={`${INPUT} resize-none`}
+                    placeholder="Short summary of the project…"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <SelectField
-                    id="proj-status"
-                    label="Status"
-                    value={formData.status}
-                    onChange={setField('status')}
+                    id="proj-status" label="Status"
+                    value={formData.status} onChange={setField('status')}
                   >
                     {STATUS_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>{o.label}</option>
@@ -690,61 +710,132 @@ export default function Projects() {
                   </SelectField>
 
                   <div>
-                    <FieldLabel htmlFor="proj-budget" icon={Wallet}>Budget ($)</FieldLabel>
+                    <label htmlFor="proj-budget" className={LABEL}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Wallet size={13} className="text-zinc-400" aria-hidden="true" />
+                        Budget ($) <span className="text-zinc-400 font-normal">(optional)</span>
+                      </span>
+                    </label>
                     <input
-                      id="proj-budget"
-                      type="number"
-                      step="any"
-                      min="0"
-                      inputMode="decimal"
+                      id="proj-budget" type="number" step="any" min="0" inputMode="decimal"
                       value={formData.budget}
                       onChange={setField('budget')}
-                      placeholder="0"
                       className={`${INPUT} tabular-nums`}
+                      placeholder="0"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <FieldLabel htmlFor="proj-start" icon={Calendar}>Start date</FieldLabel>
+                    <label htmlFor="proj-start" className={LABEL}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar size={13} className="text-zinc-400" aria-hidden="true" />
+                        Start Date
+                      </span>
+                    </label>
                     <input
-                      id="proj-start"
-                      type="date"
-                      value={formData.start_date}
+                      id="proj-start" type="date" value={formData.start_date}
                       max={formData.end_date || undefined}
                       onChange={setField('start_date')}
-                      className={`${INPUT} tabular-nums`}
+                      className={`${INPUT} tabular-nums ${dateError ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' : ''}`}
                     />
                   </div>
                   <div>
-                    <FieldLabel htmlFor="proj-end" icon={Calendar}>End date</FieldLabel>
+                    <label htmlFor="proj-end" className={LABEL}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar size={13} className="text-zinc-400" aria-hidden="true" />
+                        End Date
+                      </span>
+                    </label>
                     <input
-                      id="proj-end"
-                      type="date"
-                      value={formData.end_date}
+                      id="proj-end" type="date" value={formData.end_date}
                       min={formData.start_date || undefined}
                       onChange={setField('end_date')}
-                      className={`${INPUT} tabular-nums`}
+                      className={`${INPUT} tabular-nums ${dateError ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' : ''}`}
+                      aria-invalid={dateError ? 'true' : undefined}
+                      aria-describedby={dateError ? 'proj-date-error' : undefined}
                     />
                   </div>
                 </div>
-              </div>
 
-              {/* Footer (always visible) */}
-              <div className="shrink-0 border-t border-zinc-200/70 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900">
+                {dateError && (
+                  <p id="proj-date-error" className="flex items-center gap-1 text-xs text-rose-600 dark:text-rose-400">
+                    <AlertCircle size={12} aria-hidden="true" />
+                    {dateError}
+                  </p>
+                )}
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className={`flex-1 text-sm font-medium py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors ${FOCUS}`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    disabled={submitting || Boolean(dateError)} type="submit"
+                    className={`flex-[2] inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-medium py-2.5 rounded-xl shadow-sm shadow-indigo-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all ${FOCUS}`}
+                  >
+                    {submitting && <Loader2 size={15} className="animate-spin" />}
+                    {submitting ? 'Saving...' : 'Save Project'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ---------- DELETE CONFIRMATION MODAL — Customers style (1:1) ---------- */}
+      <AnimatePresence>
+        {deleteTarget && (
+          <motion.div
+            key="delete-modal"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/50 backdrop-blur-sm"
+            onClick={(e) => { if (e.target === e.currentTarget) setDeleteTarget(null) }}
+          >
+            <motion.div
+              initial={{ scale: 0.97, y: 8, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.97, y: 8, opacity: 0 }}
+              transition={{ duration: 0.18, ease: EASE }}
+              role="alertdialog" aria-modal="true" aria-label="Confirm delete"
+              className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl shadow-zinc-950/20 w-full max-w-sm p-5 border border-zinc-200/70 dark:border-zinc-800"
+            >
+              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-3">
+                <Trash2 size={18} />
+              </div>
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">Delete project</h3>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
+                Delete project{' '}
+                <span className="font-semibold text-zinc-800 dark:text-zinc-200">"{deleteTarget.name}"</span>?
+              </p>
+              <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-2">
+                This will also delete all associated tasks. This action cannot be undone.
+              </p>
+              <div className="flex gap-2 mt-5">
                 <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-500/20 transition-colors hover:bg-indigo-700 active:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-zinc-900"
+                  onClick={() => setDeleteTarget(null)}
+                  className={`flex-1 text-sm font-medium py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors ${FOCUS}`}
                 >
-                  {submitting ? 'Saving...' : 'Save project'}
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmDelete}
+                  disabled={deleting}
+                  className={`flex-1 inline-flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium py-2.5 rounded-xl shadow-sm shadow-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${FOCUS}`}
+                >
+                  {deleting && <Loader2 size={15} className="animate-spin" />}
+                  {deleting ? 'Deleting...' : 'Delete'}
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

@@ -1,28 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
-  Plus, X, Pencil, Trash2, Target, User, Building2, Flag, ChevronDown, SearchX,
+  Plus, X, Pencil, Trash2, Target, User, Building2, Flag, ChevronDown, SearchX, Loader2
 } from 'lucide-react'
 import SearchFilter from '../components/SearchFilter'
 import toast from 'react-hot-toast'
+import { motion, AnimatePresence } from 'framer-motion'
 
 /* ============================================================
-   STYLE TOKENS
+   STYLE TOKENS — synced with Customers.jsx
    ============================================================ */
-const CARD =
-  'rounded-2xl border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-zinc-800/80 dark:bg-zinc-900'
-
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-zinc-950'
+const EASE = [0.22, 1, 0.36, 1]
 const INPUT =
-  'w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-100 dark:[color-scheme:dark]'
+  'w-full px-3 py-2.5 text-sm rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all'
+const LABEL = 'block text-[13px] font-medium text-zinc-700 dark:text-zinc-300 mb-1.5'
 
-const LABEL = 'mb-1.5 text-[13px] font-medium text-zinc-700 dark:text-zinc-300'
-
-const TH =
-  'px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400'
-
-const ICON_BTN =
-  'rounded-lg p-2 text-zinc-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-400'
-
+/* ============================================================
+   CONSTANTS
+   ============================================================ */
 const EMPTY_FORM = { customer_id: '', property_id: '', status: 'new', priority: 'medium', notes: '' }
 
 const STATUS_OPTIONS = [
@@ -42,31 +38,13 @@ const PRIORITY_OPTIONS = [
 const FILTER_OPTIONS = [{ value: 'all', label: 'All' }, ...STATUS_OPTIONS]
 
 const STATUS_STYLES = {
-  new: {
-    badge: 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-400/20',
-    dot: 'bg-blue-500',
-  },
-  contacted: {
-    badge: 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-400/20',
-    dot: 'bg-amber-500',
-  },
-  follow_up: {
-    badge: 'bg-violet-50 text-violet-700 ring-violet-600/20 dark:bg-violet-500/10 dark:text-violet-400 dark:ring-violet-400/20',
-    dot: 'bg-violet-500',
-  },
-  closed_won: {
-    badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-400/20',
-    dot: 'bg-emerald-500',
-  },
-  closed_lost: {
-    badge: 'bg-rose-50 text-rose-700 ring-rose-600/20 dark:bg-rose-500/10 dark:text-rose-400 dark:ring-rose-400/20',
-    dot: 'bg-rose-500',
-  },
+  new: { badge: 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-400/20', dot: 'bg-blue-500' },
+  contacted: { badge: 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-400/20', dot: 'bg-amber-500' },
+  follow_up: { badge: 'bg-violet-50 text-violet-700 ring-violet-600/20 dark:bg-violet-500/10 dark:text-violet-400 dark:ring-violet-400/20', dot: 'bg-violet-500' },
+  closed_won: { badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-400/20', dot: 'bg-emerald-500' },
+  closed_lost: { badge: 'bg-rose-50 text-rose-700 ring-rose-600/20 dark:bg-rose-500/10 dark:text-rose-400 dark:ring-rose-400/20', dot: 'bg-rose-500' },
 }
-const DEFAULT_STATUS = {
-  badge: 'bg-zinc-100 text-zinc-700 ring-zinc-500/20 dark:bg-zinc-800 dark:text-zinc-300',
-  dot: 'bg-zinc-400',
-}
+const DEFAULT_STATUS = { badge: 'bg-zinc-100 text-zinc-700 ring-zinc-500/20 dark:bg-zinc-800 dark:text-zinc-300', dot: 'bg-zinc-400' }
 
 const PRIORITY_STYLES = {
   low: { dot: 'bg-zinc-400', text: 'text-zinc-600 dark:text-zinc-400' },
@@ -74,6 +52,7 @@ const PRIORITY_STYLES = {
   high: { dot: 'bg-rose-500', text: 'text-rose-700 dark:text-rose-400' },
 }
 
+/* ---------- avatar helpers (same as Customers) ---------- */
 const AVATAR_GRADIENTS = [
   'from-indigo-500 to-violet-600',
   'from-blue-500 to-cyan-500',
@@ -82,25 +61,28 @@ const AVATAR_GRADIENTS = [
   'from-rose-500 to-pink-600',
   'from-fuchsia-500 to-purple-600',
 ]
-
-const statusLabel = (status) =>
-  STATUS_OPTIONS.find((o) => o.value === status)?.label ?? (status ? String(status).replace(/_/g, ' ') : 'Unknown')
-
-const priorityLabel = (priority) =>
-  PRIORITY_OPTIONS.find((o) => o.value === priority)?.label ?? 'Low'
-
 function avatarGradient(name = '') {
   let hash = 0
   for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash)
   return AVATAR_GRADIENTS[Math.abs(hash) % AVATAR_GRADIENTS.length]
 }
-
 const initials = (name = '') =>
-  name.trim().split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() || '').join('') || '?'
+  name.trim().split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('') || '?'
+
+const statusLabel = (status) =>
+  STATUS_OPTIONS.find((o) => o.value === status)?.label ?? (status ? String(status).replace(/_/g, ' ') : 'Unknown')
+const priorityLabel = (priority) =>
+  PRIORITY_OPTIONS.find((o) => o.value === priority)?.label ?? 'Low'
 
 /* ============================================================
-   PRESENTATIONAL HELPERS
+   PRESENTATIONAL HELPERS (same style as Customers)
    ============================================================ */
+const Avatar = ({ name, size = 'w-9 h-9 text-xs' }) => (
+  <div className={`${size} rounded-full bg-gradient-to-br ${avatarGradient(name)} ring-1 ring-inset ring-white/25 flex items-center justify-center text-white font-semibold shadow-sm flex-shrink-0`}>
+    {initials(name)}
+  </div>
+)
+
 function StatusBadge({ status }) {
   const s = STATUS_STYLES[status] || DEFAULT_STATUS
   return (
@@ -121,35 +103,18 @@ function PriorityBadge({ priority }) {
   )
 }
 
-function Avatar({ name, className = '' }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-xs font-semibold text-white shadow-sm ${avatarGradient(name)} ${className}`}
-    >
-      {initials(name)}
-    </span>
-  )
-}
-
 function RowActions({ name, onEdit, onDelete }) {
   return (
-    <div className="flex items-center justify-end gap-0.5">
+    <div className="flex justify-end gap-1">
       <button
-        type="button"
-        onClick={onEdit}
-        title="Edit"
-        aria-label={`Edit lead for ${name}`}
-        className={`${ICON_BTN} hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-400`}
+        type="button" onClick={onEdit} title="Edit" aria-label={`Edit lead for ${name}`}
+        className={`p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors ${FOCUS}`}
       >
         <Pencil size={15} />
       </button>
       <button
-        type="button"
-        onClick={onDelete}
-        title="Delete"
-        aria-label={`Delete lead for ${name}`}
-        className={`${ICON_BTN} hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10 dark:hover:text-rose-400`}
+        type="button" onClick={onDelete} title="Delete" aria-label={`Delete lead for ${name}`}
+        className={`p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors ${FOCUS}`}
       >
         <Trash2 size={15} />
       </button>
@@ -157,23 +122,22 @@ function RowActions({ name, onEdit, onDelete }) {
   )
 }
 
+/* Select field — Customers-style input (with chevron) */
 function SelectField({ id, label, icon: Icon, optional = false, children, ...props }) {
   return (
     <div>
-      <label htmlFor={id} className={`${LABEL} flex items-center gap-1.5`}>
-        {Icon && <Icon size={13} className="text-zinc-400" aria-hidden="true" />}
-        {label}
-        {optional && <span className="font-normal text-zinc-400">(optional)</span>}
+      <label htmlFor={id} className={LABEL}>
+        <span className="inline-flex items-center gap-1.5">
+          {Icon && <Icon size={13} className="text-zinc-400" aria-hidden="true" />}
+          {label}
+          {optional && <span className="text-zinc-400 font-normal">(optional)</span>}
+        </span>
       </label>
       <div className="relative">
         <select id={id} className={`${INPUT} appearance-none pr-9`} {...props}>
           {children}
         </select>
-        <ChevronDown
-          size={15}
-          aria-hidden="true"
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
-        />
+        <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400" />
       </div>
     </div>
   )
@@ -206,16 +170,10 @@ function EmptyState({ hasAnyLeads, showClear, onClear }) {
         {hasAnyLeads ? 'No leads match your filters' : 'No leads yet'}
       </p>
       <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-        {hasAnyLeads
-          ? 'Try a different search term or stage.'
-          : 'Add your first lead to start building your pipeline.'}
+        {hasAnyLeads ? 'Try a different search term or stage.' : 'Add your first lead to start building your pipeline.'}
       </p>
       {showClear && (
-        <button
-          type="button"
-          onClick={onClear}
-          className="mt-3 rounded-lg px-2 py-1 text-sm font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-400 dark:hover:bg-indigo-500/10"
-        >
+        <button type="button" onClick={onClear} className={`mt-3 rounded-lg px-2 py-1 text-sm font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 dark:text-indigo-400 dark:hover:bg-indigo-500/10 ${FOCUS}`}>
           Clear filters
         </button>
       )}
@@ -236,6 +194,9 @@ export default function Leads() {
   const [submitting, setSubmitting] = useState(false)
   const [formData, setFormData] = useState(EMPTY_FORM)
 
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
 
@@ -245,11 +206,7 @@ export default function Leads() {
       setLoading(true)
       const { data, error } = await supabase
         .from('leads')
-        .select(`
-          *,
-          customers (full_name),
-          properties (title)
-        `)
+        .select(`*, customers (full_name), properties (title)`)
         .order('created_at', { ascending: false })
       if (error) throw error
       setLeads(data || [])
@@ -280,11 +237,12 @@ export default function Leads() {
     fetchDropdownData()
   }, [fetchLeads, fetchDropdownData])
 
-  /* ---------- Modal: Esc to close + scroll lock ---------- */
+  /* ---------- Modal: Esc + scroll lock ---------- */
   useEffect(() => {
-    if (!isModalOpen) return
+    const open = isModalOpen || !!deleteTarget
+    if (!open) return
     const onKey = (e) => {
-      if (e.key === 'Escape' && !submitting) setIsModalOpen(false)
+      if (e.key === 'Escape') { setIsModalOpen(false); setDeleteTarget(null) }
     }
     window.addEventListener('keydown', onKey)
     const prevOverflow = document.body.style.overflow
@@ -293,7 +251,7 @@ export default function Leads() {
       window.removeEventListener('keydown', onKey)
       document.body.style.overflow = prevOverflow
     }
-  }, [isModalOpen, submitting])
+  }, [isModalOpen, deleteTarget])
 
   /* ---------- Modal open ---------- */
   function openModal(lead = null) {
@@ -323,7 +281,6 @@ export default function Leads() {
     e.preventDefault()
     try {
       setSubmitting(true)
-
       const payload = {
         customer_id: formData.customer_id || null,
         property_id: formData.property_id || null,
@@ -331,7 +288,6 @@ export default function Leads() {
         priority: formData.priority,
         notes: formData.notes,
       }
-
       if (editingId) {
         const { error } = await supabase.from('leads').update(payload).eq('id', editingId)
         if (error) throw error
@@ -339,7 +295,6 @@ export default function Leads() {
         const { error } = await supabase.from('leads').insert([payload])
         if (error) throw error
       }
-
       setIsModalOpen(false)
       toast.success(editingId ? 'Lead updated' : 'Lead added')
       fetchLeads()
@@ -351,19 +306,27 @@ export default function Leads() {
   }
 
   /* ---------- Delete ---------- */
-  async function handleDelete(id) {
-    if (!window.confirm('Delete this lead?')) return
+  function handleDelete(id, name) {
+    setDeleteTarget({ id, name })
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
     try {
-      const { error } = await supabase.from('leads').delete().eq('id', id)
+      const { error } = await supabase.from('leads').delete().eq('id', deleteTarget.id)
       if (error) throw error
       toast.success('Lead deleted')
+      setDeleteTarget(null)
       fetchLeads()
     } catch (error) {
       toast.error(error.message)
+    } finally {
+      setDeleting(false)
     }
   }
 
-  /* ---------- Derived: filtering & counts ---------- */
+  /* ---------- Derived ---------- */
   const filteredLeads = useMemo(() => {
     const q = searchTerm.trim().toLowerCase()
     return leads.filter((lead) => {
@@ -387,82 +350,65 @@ export default function Leads() {
   const hasActiveFilters = Boolean(searchTerm.trim()) || statusFilter !== 'all'
   const clearFilters = () => { setSearchTerm(''); setStatusFilter('all') }
 
+  const selectedCustomerName = customers.find((c) => c.id === formData.customer_id)?.full_name || 'Lead'
+
   /* ============================================================
      RENDER
      ============================================================ */
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6 pb-12 animate-fade-up">
+    <div className="max-w-[1600px] mx-auto space-y-6 pb-10">
 
       {/* ---------- Header ---------- */}
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-indigo-600 dark:text-indigo-400">
+      <motion.div
+        initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: EASE }}
+        className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4"
+      >
+        <div>
+          <p className="text-[11px] font-mono font-medium uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
             Pipeline
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 md:text-3xl dark:text-white">
+          <h1 className="text-[26px] md:text-[32px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1">
             Leads
           </h1>
-          <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
-            <span className="font-medium tabular-nums text-zinc-700 dark:text-zinc-300">{leads.length}</span> total
+          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 flex items-center gap-1.5">
+            <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">{leads.length}</span> total
             {hasActiveFilters && (
               <>
-                <span className="mx-1.5 text-zinc-300 dark:text-zinc-600">·</span>
-                <span className="font-medium tabular-nums text-zinc-700 dark:text-zinc-300">{filteredLeads.length}</span> shown
+                <span className="text-zinc-300 dark:text-zinc-600">·</span>
+                <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">{filteredLeads.length}</span> shown
               </>
             )}
           </p>
         </div>
-
         <button
           type="button"
           onClick={() => openModal()}
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white shadow-sm shadow-indigo-500/20 transition-colors hover:bg-indigo-700 active:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950"
+          className={`inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-medium px-4 py-2.5 rounded-xl shadow-sm shadow-indigo-500/20 active:scale-[0.98] transition-all ${FOCUS}`}
         >
-          <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
-          Add Lead
+          <Plus size={16} strokeWidth={2.5} /> Add Lead
         </button>
-      </header>
+      </motion.div>
 
-      {/* ---------- Table card (toolbar + body) ---------- */}
-      <section className={`${CARD} overflow-hidden`}>
-
+      {/* ---------- Table card ---------- */}
+      <section className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 shadow-card overflow-hidden">
         {/* Toolbar */}
         <div className="flex flex-col gap-3 border-b border-zinc-200/70 p-4 lg:flex-row lg:items-center lg:justify-between dark:border-zinc-800">
           <div className="min-w-0 lg:max-w-md lg:flex-1">
-            <SearchFilter
-              searchTerm={searchTerm}
-              setSearchTerm={setSearchTerm}
-              placeholder="Search customer, property, or notes..."
-            />
+            <SearchFilter searchTerm={searchTerm} setSearchTerm={setSearchTerm} placeholder="Search customer, property, or notes..." />
           </div>
-
-          <div
-            role="group"
-            aria-label="Filter by stage"
-            className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-0.5 lg:mx-0 lg:px-0"
-          >
+          <div role="group" aria-label="Filter by stage" className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-0.5 lg:mx-0 lg:px-0">
             {FILTER_OPTIONS.map((opt) => {
               const active = statusFilter === opt.value
               return (
                 <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setStatusFilter(opt.value)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                    active
-                      ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
-                      : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  key={opt.value} type="button" aria-pressed={active} onClick={() => setStatusFilter(opt.value)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${FOCUS} ${
+                    active ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
                   }`}
                 >
                   {opt.label}
-                  <span
-                    className={`rounded-full px-1.5 text-[10px] tabular-nums ${
-                      active
-                        ? 'bg-white/20 dark:bg-zinc-900/10'
-                        : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
-                    }`}
-                  >
+                  <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${active ? 'bg-white/20 dark:bg-zinc-900/10' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'}`}>
                     {statusCounts[opt.value] ?? 0}
                   </span>
                 </button>
@@ -475,28 +421,20 @@ export default function Leads() {
         {loading ? (
           <LoadingRows />
         ) : filteredLeads.length === 0 ? (
-          <EmptyState
-            hasAnyLeads={leads.length > 0}
-            showClear={hasActiveFilters}
-            onClear={clearFilters}
-          />
+          <EmptyState hasAnyLeads={leads.length > 0} showClear={hasActiveFilters} onClear={clearFilters} />
         ) : (
           <>
-            {/* Mobile: stacked cards */}
+            {/* Mobile cards */}
             <ul className="divide-y divide-zinc-100 md:hidden dark:divide-zinc-800">
               {filteredLeads.map((lead) => {
                 const name = lead.customers?.full_name || 'Unknown customer'
                 return (
                   <li key={lead.id} className="flex gap-3.5 p-4">
-                    <Avatar name={name} className="h-10 w-10" />
+                    <Avatar name={name} size="w-10 h-10 text-xs" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <p className="truncate text-sm font-semibold text-zinc-900 dark:text-white">{name}</p>
-                        <RowActions
-                          name={name}
-                          onEdit={() => openModal(lead)}
-                          onDelete={() => handleDelete(lead.id)}
-                        />
+                        <RowActions name={name} onEdit={() => openModal(lead)} onDelete={() => handleDelete(lead.id, name)} />
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                         <StatusBadge status={lead.status} />
@@ -508,50 +446,42 @@ export default function Leads() {
                           <span className="truncate">{lead.properties.title}</span>
                         </p>
                       )}
-                      {lead.notes && (
-                        <p className="mt-1.5 line-clamp-2 text-[13px] text-zinc-500 dark:text-zinc-400">
-                          {lead.notes}
-                        </p>
-                      )}
+                      {lead.notes && <p className="mt-1.5 line-clamp-2 text-[13px] text-zinc-500 dark:text-zinc-400">{lead.notes}</p>}
                     </div>
                   </li>
                 )
               })}
             </ul>
 
-            {/* Desktop: table */}
+            {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[720px] border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-zinc-200/70 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-800/40">
-                    <th scope="col" className={`${TH} pl-5`}>Customer</th>
-                    <th scope="col" className={TH}>Interested property</th>
-                    <th scope="col" className={TH}>Status</th>
-                    <th scope="col" className={TH}>Priority</th>
-                    <th scope="col" className={`${TH} pr-5 text-right`}>Actions</th>
+                  <tr className="bg-zinc-50/70 dark:bg-zinc-800/40 border-b border-zinc-200/70 dark:border-zinc-800">
+                    {['Customer', 'Interested property', 'Status', 'Priority'].map((h) => (
+                      <th key={h} scope="col" className="px-4 py-3 text-[10px] font-mono font-medium uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500 first:pl-5">
+                        {h}
+                      </th>
+                    ))}
+                    <th scope="col" className="px-4 py-3 text-[10px] font-mono font-medium uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500 text-right pr-5">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                   {filteredLeads.map((lead) => {
                     const name = lead.customers?.full_name || 'Unknown customer'
                     return (
-                      <tr key={lead.id} className="group transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-800/30">
+                      <tr key={lead.id} className="group hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition-colors">
                         <td className="py-3 pl-5 pr-4">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <Avatar name={name} className="h-9 w-9" />
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Avatar name={name} size="w-9 h-9 text-xs" />
                             <div className="min-w-0">
-                              <p className="max-w-[220px] truncate text-sm font-semibold text-zinc-900 dark:text-white" title={name}>
-                                {name}
-                              </p>
-                              {lead.notes && (
-                                <p className="max-w-[260px] truncate text-xs text-zinc-500 dark:text-zinc-400" title={lead.notes}>
-                                  {lead.notes}
-                                </p>
-                              )}
+                              <p className="max-w-[220px] truncate text-sm font-semibold text-zinc-900 dark:text-white" title={name}>{name}</p>
+                              {lead.notes && <p className="max-w-[260px] truncate text-xs text-zinc-500 dark:text-zinc-400" title={lead.notes}>{lead.notes}</p>}
                             </div>
                           </div>
                         </td>
-
                         <td className="px-4 py-3">
                           {lead.properties?.title ? (
                             <span className="inline-flex max-w-[240px] items-center gap-1.5 text-[13px] text-zinc-600 dark:text-zinc-400">
@@ -562,22 +492,11 @@ export default function Leads() {
                             <span className="text-xs text-zinc-400 dark:text-zinc-500">—</span>
                           )}
                         </td>
-
-                        <td className="px-4 py-3">
-                          <StatusBadge status={lead.status} />
-                        </td>
-
-                        <td className="px-4 py-3">
-                          <PriorityBadge priority={lead.priority} />
-                        </td>
-
+                        <td className="px-4 py-3"><StatusBadge status={lead.status} /></td>
+                        <td className="px-4 py-3"><PriorityBadge priority={lead.priority} /></td>
                         <td className="py-3 pl-4 pr-5">
-                          <div className="opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                            <RowActions
-                              name={name}
-                              onEdit={() => openModal(lead)}
-                              onDelete={() => handleDelete(lead.id)}
-                            />
+                          <div className="opacity-100 sm:opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                            <RowActions name={name} onEdit={() => openModal(lead)} onDelete={() => handleDelete(lead.id, name)} />
                           </div>
                         </td>
                       </tr>
@@ -590,48 +509,54 @@ export default function Leads() {
         )}
       </section>
 
-      {/* ---------- Add / Edit modal ---------- */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/50 backdrop-blur-sm sm:items-center sm:p-4"
-          onClick={(e) => { if (e.target === e.currentTarget && !submitting) setIsModalOpen(false) }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="lead-modal-title"
-            className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-zinc-200/70 bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl dark:border-zinc-800 dark:bg-zinc-900"
+      {/* ---------- ADD/EDIT MODAL — Customers style (1:1) ---------- */}
+      <AnimatePresence>
+        {isModalOpen && (
+          <motion.div
+            key="lead-modal"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/50 backdrop-blur-sm"
+            onClick={(e) => { if (e.target === e.currentTarget && !submitting) setIsModalOpen(false) }}
           >
-            {/* Header */}
-            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-zinc-200/70 px-5 py-4 dark:border-zinc-800">
-              <div className="min-w-0">
-                <h2 id="lead-modal-title" className="text-base font-semibold tracking-tight text-zinc-900 dark:text-white">
-                  {editingId ? 'Edit lead' : 'Add lead'}
-                </h2>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  {editingId ? 'Update the lead details below.' : 'Link a customer to a property opportunity.'}
-                </p>
+            <motion.div
+              initial={{ scale: 0.97, y: 8, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.97, y: 8, opacity: 0 }}
+              transition={{ duration: 0.18, ease: EASE }}
+              role="dialog" aria-modal="true"
+              className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl shadow-zinc-950/20 w-full max-w-md border border-zinc-200/70 dark:border-zinc-800 max-h-[90vh] flex flex-col"
+            >
+              {/* Header — with live avatar preview */}
+              <div className="flex justify-between items-start gap-3 p-5 border-b border-zinc-200/70 dark:border-zinc-800 flex-shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar name={selectedCustomerName} size="w-10 h-10 text-xs" />
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
+                      {editingId ? 'Edit Lead' : 'Add Lead'}
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+                      {editingId ? 'Update lead details below.' : 'Link a customer to a property opportunity.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setIsModalOpen(false)}
+                  className={`p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors flex-shrink-0 ${FOCUS}`}
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                aria-label="Close"
-                className="-mr-1 rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
 
-            <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col" aria-busy={submitting}>
-              {/* Scrollable fields */}
-              <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
+              {/* Form */}
+              <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
+
                 <div>
                   <SelectField
                     id="lead-customer"
                     label="Customer"
                     icon={User}
                     required
-                    autoFocus
                     value={formData.customer_id}
                     onChange={setField('customer_id')}
                   >
@@ -687,32 +612,83 @@ export default function Leads() {
                 </div>
 
                 <div>
-                  <label htmlFor="lead-notes" className={`${LABEL} block`}>Notes</label>
+                  <label htmlFor="lead-notes" className={LABEL}>Notes</label>
                   <textarea
-                    id="lead-notes"
-                    rows={3}
-                    value={formData.notes}
+                    id="lead-notes" rows="3" value={formData.notes}
                     onChange={setField('notes')}
-                    placeholder="Add context, next steps, or follow-up details…"
                     className={`${INPUT} resize-none`}
+                    placeholder="Add context, next steps, or follow-up details…"
                   />
                 </div>
-              </div>
 
-              {/* Footer (always visible) */}
-              <div className="shrink-0 border-t border-zinc-200/70 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900">
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className={`flex-1 text-sm font-medium py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors ${FOCUS}`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    disabled={submitting} type="submit"
+                    className={`flex-[2] inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-medium py-2.5 rounded-xl shadow-sm shadow-indigo-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all ${FOCUS}`}
+                  >
+                    {submitting && <Loader2 size={15} className="animate-spin" />}
+                    {submitting ? 'Saving...' : 'Save Lead'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ---------- DELETE CONFIRMATION MODAL — Customers style (1:1) ---------- */}
+      <AnimatePresence>
+        {deleteTarget && (
+          <motion.div
+            key="delete-modal"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/50 backdrop-blur-sm"
+            onClick={(e) => { if (e.target === e.currentTarget) setDeleteTarget(null) }}
+          >
+            <motion.div
+              initial={{ scale: 0.97, y: 8, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.97, y: 8, opacity: 0 }}
+              transition={{ duration: 0.18, ease: EASE }}
+              role="alertdialog" aria-modal="true" aria-label="Confirm delete"
+              className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl shadow-zinc-950/20 w-full max-w-sm p-5 border border-zinc-200/70 dark:border-zinc-800"
+            >
+              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-3">
+                <Trash2 size={18} />
+              </div>
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">Delete lead</h3>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
+                Delete lead for{' '}
+                <span className="font-semibold text-zinc-800 dark:text-zinc-200">"{deleteTarget.name}"</span>?
+              </p>
+              <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-2">This action cannot be undone.</p>
+              <div className="flex gap-2 mt-5">
                 <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-500/20 transition-colors hover:bg-indigo-700 active:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-zinc-900"
+                  onClick={() => setDeleteTarget(null)}
+                  className={`flex-1 text-sm font-medium py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors ${FOCUS}`}
                 >
-                  {submitting ? 'Saving...' : 'Save lead'}
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmDelete}
+                  disabled={deleting}
+                  className={`flex-1 inline-flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium py-2.5 rounded-xl shadow-sm shadow-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${FOCUS}`}
+                >
+                  {deleting && <Loader2 size={15} className="animate-spin" />}
+                  {deleting ? 'Deleting...' : 'Delete'}
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

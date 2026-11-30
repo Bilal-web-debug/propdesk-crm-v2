@@ -3,14 +3,17 @@ import { supabase } from '../lib/supabase'
 import {
   Building2, Users, Target, FolderKanban, CheckSquare, ArrowUpRight,
   TrendingUp, TrendingDown, Minus, Activity, Command, Search, LayoutDashboard,
-  FileText, Settings, CornerDownLeft, Bell, Inbox, ChevronRight,
+  FileText, Settings, CornerDownLeft, Bell, Inbox, ChevronRight, Plus,
 } from 'lucide-react'
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell,
 } from 'recharts'
 import { Link, useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence, useInView, useMotionValue, useSpring, useTransform } from 'framer-motion'
+import {
+  motion, AnimatePresence, useInView, useMotionValue, useSpring, useTransform,
+  useReducedMotion,
+} from 'framer-motion'
 import useDarkMode from '../hooks/useDarkMode'
 
 /* ============================================================
@@ -29,23 +32,28 @@ const RANGE_OPTIONS = [
 const KPI_CARDS = [
   {
     key: 'properties', title: 'Properties', link: '/dashboard/properties', icon: Building2,
-    iconClass: 'bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400', bar: 'bg-blue-500',
+    iconClass: 'bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400',
+    ringHover: 'hover:border-blue-300/80 dark:hover:border-blue-500/40',
   },
   {
     key: 'customers', title: 'Customers', link: '/dashboard/customers', icon: Users,
-    iconClass: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400', bar: 'bg-violet-500',
+    iconClass: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400',
+    ringHover: 'hover:border-violet-300/80 dark:hover:border-violet-500/40',
   },
   {
     key: 'leads', title: 'Leads', link: '/dashboard/leads', icon: Target,
-    iconClass: 'bg-orange-50 text-orange-600 dark:bg-orange-500/10 dark:text-orange-400', bar: 'bg-orange-500',
+    iconClass: 'bg-orange-50 text-orange-600 dark:bg-orange-500/10 dark:text-orange-400',
+    ringHover: 'hover:border-orange-300/80 dark:hover:border-orange-500/40',
   },
   {
     key: 'projects', title: 'Projects', link: '/dashboard/projects', icon: FolderKanban,
-    iconClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400', bar: 'bg-emerald-500',
+    iconClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400',
+    ringHover: 'hover:border-emerald-300/80 dark:hover:border-emerald-500/40',
   },
   {
     key: 'tasks', title: 'Tasks', link: '/dashboard/tasks', icon: CheckSquare,
-    iconClass: 'bg-pink-50 text-pink-600 dark:bg-pink-500/10 dark:text-pink-400', bar: 'bg-pink-500',
+    iconClass: 'bg-pink-50 text-pink-600 dark:bg-pink-500/10 dark:text-pink-400',
+    ringHover: 'hover:border-pink-300/80 dark:hover:border-pink-500/40',
   },
 ]
 
@@ -89,20 +97,25 @@ const sumValues = (arr) => arr.reduce((acc, item) => acc + (item.value || 0), 0)
 /* ============================================================
    INLINE HELPER COMPONENTS
    ============================================================ */
-function AnimatedNumber({ value }) {
+function AnimatedNumber({ value, reduce }) {
   const ref = useRef(null)
   const inView = useInView(ref, { once: true, margin: '-50px' })
   const motionVal = useMotionValue(0)
-  const spring = useSpring(motionVal, { duration: 1200, bounce: 0 })
+  const spring = useSpring(motionVal, { duration: reduce ? 0 : 1200, bounce: 0 })
   const display = useTransform(spring, (v) => Math.round(v).toLocaleString())
-  useEffect(() => { if (inView) motionVal.set(value) }, [inView, value, motionVal])
+  useEffect(() => {
+    if (reduce) { motionVal.set(value); return }
+    if (inView) motionVal.set(value)
+  }, [inView, value, motionVal, reduce])
   return <motion.span ref={ref}>{display}</motion.span>
 }
 
-function LiveDot() {
+function LiveDot({ reduce }) {
   return (
     <span className="relative flex h-2 w-2" aria-hidden="true">
-      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+      {!reduce && (
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+      )}
       <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
     </span>
   )
@@ -204,7 +217,7 @@ function LegendDot({ color, label, value }) {
   )
 }
 
-function Donut({ data, innerRadius, outerRadius, centerValue, centerLabel, emptyText }) {
+function Donut({ data, innerRadius, outerRadius, centerValue, centerLabel, emptyText, reduce }) {
   return (
     <div className="relative h-full w-full">
       {data.length > 0 ? (
@@ -220,6 +233,7 @@ function Donut({ data, innerRadius, outerRadius, centerValue, centerLabel, empty
               dataKey="value"
               stroke="none"
               cornerRadius={6}
+              isAnimationActive={!reduce}
             >
               {data.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
             </Pie>
@@ -229,11 +243,11 @@ function Donut({ data, innerRadius, outerRadius, centerValue, centerLabel, empty
       ) : (
         <div className="flex h-full items-center justify-center text-sm text-zinc-400">{emptyText}</div>
       )}
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-2xl font-semibold tabular-nums tracking-tight text-zinc-950 dark:text-white">
-          <AnimatedNumber value={centerValue} />
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-2">
+        <span className="text-[clamp(1.1rem,4vw,1.5rem)] font-semibold tabular-nums leading-none tracking-tight text-zinc-950 dark:text-white">
+          <AnimatedNumber value={centerValue} reduce={reduce} />
         </span>
-        <span className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">{centerLabel}</span>
+        <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">{centerLabel}</span>
       </div>
     </div>
   )
@@ -244,6 +258,9 @@ function Donut({ data, innerRadius, outerRadius, centerValue, centerLabel, empty
    ============================================================ */
 export default function Dashboard() {
   const navigate = useNavigate()
+  const reduceMotion = useReducedMotion()
+  const reduce = !!reduceMotion
+
   const [stats, setStats] = useState(EMPTY_STATS)
   const [prevStats, setPrevStats] = useState(EMPTY_STATS)
   const [chartData, setChartData] = useState([])
@@ -268,6 +285,17 @@ export default function Dashboard() {
 
   const dmResult = useDarkMode?.() ?? false
   const isDark = Array.isArray(dmResult) ? dmResult[0] : !!dmResult
+
+  /* ---------- Debounced refetch for realtime ---------- */
+  const refetchTimer = useRef(null)
+  const scheduleRefetch = useCallback(() => {
+    if (refetchTimer.current) clearTimeout(refetchTimer.current)
+    refetchTimer.current = setTimeout(() => {
+      refetchTimer.current = null
+      // eslint-disable-next-line no-use-before-define
+      fetchDataRef.current?.()
+    }, 500)
+  }, [])
 
   /* ---------- Data ---------- */
   const fetchData = useCallback(async () => {
@@ -304,7 +332,7 @@ export default function Dashboard() {
       allProps?.forEach((prop) => { if (propStatusMap[prop.status] !== undefined) propStatusMap[prop.status]++ })
       setPropertyStatus(
         Object.keys(propStatusMap)
-          .map((key) => ({ name: key.toUpperCase(), value: propStatusMap[key] }))
+          .map((key) => ({ name: labelize(key).toUpperCase(), value: propStatusMap[key] }))
           .filter((i) => i.value > 0)
       )
 
@@ -348,17 +376,24 @@ export default function Dashboard() {
     }
   }, [chartMonths])
 
+  // Keep a live ref so debounced refetch always calls the latest closure
+  const fetchDataRef = useRef(fetchData)
+  useEffect(() => { fetchDataRef.current = fetchData }, [fetchData])
+
   useEffect(() => { fetchData() }, [fetchData])
 
-  // Realtime: refetch when any tracked table changes
+  // Realtime: debounced refetch on any tracked table change
   useEffect(() => {
     const channel = supabase.channel('dash')
     REALTIME_TABLES.forEach((t) => {
-      channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => fetchData())
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, scheduleRefetch)
     })
     channel.subscribe()
-    return () => { supabase.removeChannel(channel) }
-  }, [fetchData])
+    return () => {
+      supabase.removeChannel(channel)
+      if (refetchTimer.current) clearTimeout(refetchTimer.current)
+    }
+  }, [scheduleRefetch])
 
   /* ---------- Command palette: Cmd/Ctrl+K toggle ---------- */
   useEffect(() => {
@@ -488,6 +523,10 @@ export default function Dashboard() {
   const propertyTotal = useMemo(() => sumValues(propertyStatus), [propertyStatus])
   const leadTotal = useMemo(() => sumValues(leadStatus), [leadStatus])
 
+  const fadeUp = reduce
+    ? {}
+    : { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 } }
+
   /* ============================================================
      RENDER
      ============================================================ */
@@ -498,14 +537,13 @@ export default function Dashboard() {
 
       {/* ============ HEADER ============ */}
       <motion.header
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
+        {...(reduce ? {} : { initial: { opacity: 0, y: -8 }, animate: { opacity: 1, y: 0 } })}
+        transition={{ duration: reduce ? 0 : 0.4 }}
         className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between"
       >
         <div className="min-w-0">
           <span className="inline-flex items-center gap-2 rounded-full border border-indigo-200/70 bg-indigo-50/70 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
-            <LiveDot />
+            <LiveDot reduce={reduce} />
             Live workspace
           </span>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-zinc-950 dark:text-white md:text-4xl">
@@ -545,7 +583,7 @@ export default function Dashboard() {
               className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-500 shadow-sm transition-colors hover:border-zinc-300 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
             >
               <Bell size={17} />
-              {notifs.length > 0 && (
+              {notifFetched && notifs.length > 0 && (
                 <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-zinc-900" />
               )}
             </button>
@@ -556,7 +594,7 @@ export default function Dashboard() {
                   initial={{ opacity: 0, y: -6, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                  transition={{ duration: 0.16 }}
+                  transition={{ duration: reduce ? 0 : 0.16 }}
                   className="absolute right-0 z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
                 >
                   <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
@@ -594,7 +632,7 @@ export default function Dashboard() {
                           key={n.id}
                           to={n.link}
                           onClick={() => setNotifOpen(false)}
-                          className="flex items-start gap-3 border-b border-zinc-100 px-4 py-3 transition-colors last:border-0 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/60"
+                          className="flex items-start gap-3 border-b border-zinc-100 px-4 py-3 transition-colors last:border-0 hover:bg-zinc-50 focus-visible:bg-zinc-50 focus-visible:outline-none dark:border-zinc-800 dark:hover:bg-zinc-800/60 dark:focus-visible:bg-zinc-800/60"
                         >
                           <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                             n.overdue
@@ -617,38 +655,18 @@ export default function Dashboard() {
               )}
             </AnimatePresence>
           </div>
-
-          {/* Range control */}
-          <div className="inline-flex h-10 items-center rounded-xl border border-zinc-200 bg-zinc-100/70 p-1 dark:border-zinc-800 dark:bg-zinc-900">
-            {RANGE_OPTIONS.map((opt) => {
-              const active = chartMonths === opt.value
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-label={opt.full}
-                  aria-pressed={active}
-                  onClick={() => setChartMonths(opt.value)}
-                  className={`h-8 rounded-lg px-3 text-xs font-semibold tabular-nums transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                    active
-                      ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-white'
-                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              )
-            })}
-          </div>
         </div>
       </motion.header>
 
       {/* ============ KPI STRIP ============ */}
       {loading ? (
-        <div className={`grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-zinc-200/80 lg:grid-cols-5 dark:bg-zinc-800 ${cardClass}`}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="bg-white p-5 last:col-span-2 lg:last:col-span-1 dark:bg-zinc-900">
-              <div className="flex h-full animate-pulse flex-col justify-between gap-5">
+            <div
+              key={i}
+              className={`${cardClass} p-4`}
+            >
+              <div className="flex h-full animate-pulse flex-col justify-between gap-4">
                 <div className="h-9 w-9 rounded-xl bg-zinc-200/70 dark:bg-zinc-800" />
                 <div className="space-y-2">
                   <div className="h-2.5 w-20 rounded bg-zinc-200/70 dark:bg-zinc-800" />
@@ -659,25 +677,19 @@ export default function Dashboard() {
           ))}
         </div>
       ) : (
-        <div className={`grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-zinc-200/80 lg:grid-cols-5 dark:bg-zinc-800 ${cardClass}`}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {KPI_CARDS.map((c, i) => {
             const value = stats[c.key]
             return (
               <motion.div
                 key={c.key}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: i * 0.06, ease: [0.22, 1, 0.36, 1] }}
-                className="relative bg-white last:col-span-2 lg:last:col-span-1 dark:bg-zinc-900"
+                {...(reduce ? {} : { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 } })}
+                transition={{ duration: reduce ? 0 : 0.45, delay: reduce ? 0 : i * 0.06, ease: [0.22, 1, 0.36, 1] }}
               >
                 <Link
                   to={c.link}
-                  className="group relative flex h-full flex-col justify-between gap-5 p-5 transition-colors hover:bg-zinc-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:hover:bg-zinc-800/40"
+                  className={`group relative flex h-full flex-col justify-between gap-4 rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:border-zinc-800/80 dark:bg-zinc-900 dark:focus-visible:ring-offset-zinc-950 ${c.ringHover}`}
                 >
-                  <span
-                    aria-hidden="true"
-                    className={`absolute inset-x-0 top-0 h-0.5 origin-left scale-x-0 transition-transform duration-500 ease-out group-hover:scale-x-100 ${c.bar}`}
-                  />
                   <div className="flex items-center justify-between">
                     <span className={`flex h-9 w-9 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-105 ${c.iconClass}`}>
                       <c.icon size={17} />
@@ -692,7 +704,7 @@ export default function Dashboard() {
                     <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">{c.title}</p>
                     <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                       <p className="text-2xl font-semibold tabular-nums tracking-tight text-zinc-950 md:text-[28px] dark:text-white">
-                        <AnimatedNumber value={value} />
+                        <AnimatedNumber value={value} reduce={reduce} />
                       </p>
                       <TrendDelta current={value} previous={prevStats[c.key]} />
                     </div>
@@ -708,9 +720,8 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
         {/* Activity trend */}
         <motion.section
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3, duration: 0.45 }}
+          {...fadeUp}
+          transition={{ delay: reduce ? 0 : 0.3, duration: reduce ? 0 : 0.45 }}
           className={`${cardClass} p-6 lg:col-span-3`}
         >
           <CardHeader
@@ -718,9 +729,33 @@ export default function Dashboard() {
             title="Activity"
             description="Properties and leads added per month"
             right={
-              <div className="hidden flex-wrap items-center justify-end gap-x-4 gap-y-1 text-xs sm:flex">
-                <LegendDot color="#6366f1" label="Properties" value={chartTotals.properties} />
-                <LegendDot color="#8b5cf6" label="Leads" value={chartTotals.leads} />
+              <div className="flex items-center gap-3">
+                <div className="hidden flex-wrap items-center justify-end gap-x-4 gap-y-1 text-xs sm:flex">
+                  <LegendDot color="#6366f1" label="Properties" value={chartTotals.properties} />
+                  <LegendDot color="#8b5cf6" label="Leads" value={chartTotals.leads} />
+                </div>
+                {/* Range control (moved here for contextual relevance) */}
+                <div className="inline-flex h-8 items-center rounded-lg border border-zinc-200 bg-zinc-100/70 p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
+                  {RANGE_OPTIONS.map((opt) => {
+                    const active = chartMonths === opt.value
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-label={opt.full}
+                        aria-pressed={active}
+                        onClick={() => setChartMonths(opt.value)}
+                        className={`h-7 rounded-md px-2.5 text-[11px] font-semibold tabular-nums transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                          active
+                            ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-white'
+                            : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             }
           />
@@ -744,10 +779,11 @@ export default function Dashboard() {
                   fontSize={12}
                   tickLine={false}
                   axisLine={false}
-                  width={36}
+                  width={44}
                   allowDecimals={false}
                   domain={[0, 'auto']}
                   padding={{ top: 16 }}
+                  tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : v)}
                 />
                 <Tooltip cursor={{ stroke: theme.axis, strokeDasharray: '3 3' }} content={<ChartTooltip />} />
                 <Area
@@ -759,7 +795,8 @@ export default function Dashboard() {
                   fill="url(#dashGradProps)"
                   dot={false}
                   activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }}
-                  animationDuration={1200}
+                  animationDuration={reduce ? 0 : 1200}
+                  isAnimationActive={!reduce}
                 />
                 <Area
                   type="monotone"
@@ -770,13 +807,20 @@ export default function Dashboard() {
                   fill="url(#dashGradLeads)"
                   dot={false}
                   activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }}
-                  animationDuration={1200}
+                  animationDuration={reduce ? 0 : 1200}
+                  isAnimationActive={!reduce}
                 />
               </AreaChart>
             </ResponsiveContainer>
             {chartTotals.properties + chartTotals.leads === 0 && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-zinc-400">
-                No activity in this period
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
+                <p className="text-sm text-zinc-500">No activity in this period.</p>
+                <Link
+                  to="/dashboard/properties"
+                  className="pointer-events-auto inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+                >
+                  <Plus size={12} /> Add a property
+                </Link>
               </div>
             )}
           </div>
@@ -789,9 +833,8 @@ export default function Dashboard() {
 
         {/* Property mix */}
         <motion.section
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4, duration: 0.45 }}
+          {...fadeUp}
+          transition={{ delay: reduce ? 0 : 0.4, duration: reduce ? 0 : 0.45 }}
           className={`${cardClass} flex flex-col p-6 lg:col-span-2`}
         >
           <CardHeader icon={Building2} title="Property mix" description="Current inventory by status" />
@@ -804,6 +847,7 @@ export default function Dashboard() {
                 centerValue={stats.properties}
                 centerLabel="Total"
                 emptyText="No properties"
+                reduce={reduce}
               />
             </div>
             <ul className="w-full flex-1 space-y-3">
@@ -829,9 +873,9 @@ export default function Dashboard() {
                         <motion.div
                           className="h-full rounded-full"
                           style={{ backgroundColor: color }}
-                          initial={{ width: 0 }}
+                          initial={reduce ? false : { width: 0 }}
                           animate={{ width: `${share}%` }}
-                          transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+                          transition={{ duration: reduce ? 0 : 0.8, ease: [0.22, 1, 0.36, 1] }}
                         />
                       </div>
                     </li>
@@ -847,9 +891,8 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Recent properties */}
         <motion.section
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5, duration: 0.45 }}
+          {...fadeUp}
+          transition={{ delay: reduce ? 0 : 0.5, duration: reduce ? 0 : 0.45 }}
           className={`${cardClass} p-6`}
         >
           <CardHeader
@@ -887,9 +930,8 @@ export default function Dashboard() {
 
         {/* Latest leads */}
         <motion.section
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.6, duration: 0.45 }}
+          {...fadeUp}
+          transition={{ delay: reduce ? 0 : 0.6, duration: reduce ? 0 : 0.45 }}
           className={`${cardClass} p-6`}
         >
           <CardHeader
@@ -927,9 +969,8 @@ export default function Dashboard() {
 
         {/* Lead pipeline */}
         <motion.section
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.7, duration: 0.45 }}
+          {...fadeUp}
+          transition={{ delay: reduce ? 0 : 0.7, duration: reduce ? 0 : 0.45 }}
           className={`${cardClass} flex flex-col p-6`}
         >
           <CardHeader icon={FolderKanban} title="Lead pipeline" description="Distribution across stages" />
@@ -941,6 +982,7 @@ export default function Dashboard() {
               centerValue={stats.leads}
               centerLabel="Leads"
               emptyText="No lead data"
+              reduce={reduce}
             />
           </div>
           <ul className="mt-5 grid grid-cols-2 gap-2">
@@ -975,7 +1017,7 @@ export default function Dashboard() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
+            transition={{ duration: reduce ? 0 : 0.15 }}
             className="fixed inset-0 z-[100] flex items-start justify-center bg-zinc-950/40 px-4 pt-[12vh] backdrop-blur-sm"
             onClick={(e) => { if (e.target === e.currentTarget) closePalette() }}
           >
@@ -983,13 +1025,19 @@ export default function Dashboard() {
               role="dialog"
               aria-modal="true"
               aria-label="Quick jump"
-              initial={{ opacity: 0, y: -8, scale: 0.98 }}
+              initial={reduce ? false : { opacity: 0, y: -8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.98 }}
-              transition={{ duration: 0.18 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98 }}
+              transition={{ duration: reduce ? 0 : 0.18 }}
               className="w-full max-w-xl overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
             >
-              <div className="flex items-center gap-3 border-b border-zinc-200 px-4 py-3.5 dark:border-zinc-800">
+              <div
+                role="combobox"
+                aria-expanded="true"
+                aria-haspopup="listbox"
+                aria-owns="palette-results"
+                className="flex items-center gap-3 border-b border-zinc-200 px-4 py-3.5 dark:border-zinc-800"
+              >
                 <Search size={17} className="shrink-0 text-zinc-400" aria-hidden="true" />
                 <input
                   autoFocus
@@ -999,6 +1047,7 @@ export default function Dashboard() {
                   placeholder="Jump to a page…"
                   aria-label="Jump to a page"
                   aria-controls="palette-results"
+                  aria-autocomplete="list"
                   aria-activedescendant={filteredNav[activeIndex] ? `palette-item-${activeIndex}` : undefined}
                   className="min-w-0 flex-1 bg-transparent text-[15px] text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-white"
                 />

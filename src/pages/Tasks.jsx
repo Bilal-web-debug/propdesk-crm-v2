@@ -2,26 +2,26 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   Plus, X, Pencil, Trash2, CheckSquare, FolderKanban, Calendar, Flag,
-  ChevronDown, SearchX, AlertCircle,
+  ChevronDown, SearchX, AlertCircle, Filter, RotateCcw, Check, Clock, Loader2,
 } from 'lucide-react'
 import SearchFilter from '../components/SearchFilter'
 import toast from 'react-hot-toast'
+import { motion, AnimatePresence } from 'framer-motion'
 
 /* ============================================================
-   STYLE TOKENS
+   DESIGN TOKENS — synced with Customers.jsx
    ============================================================ */
-const CARD =
-  'rounded-2xl border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-zinc-800/80 dark:bg-zinc-900'
-
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-zinc-950'
+const EASE = [0.22, 1, 0.36, 1]
 const INPUT =
-  'w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-100 dark:[color-scheme:dark]'
+  'w-full px-3 py-2.5 text-sm rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all'
+const LABEL = 'block text-[13px] font-medium text-zinc-700 dark:text-zinc-300 mb-1.5'
+const TH = 'px-4 py-3 text-[10px] font-mono font-medium uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500'
+const CARD = 'bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 shadow-card overflow-hidden'
 
-const TH =
-  'px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400'
-
-const ICON_BTN =
-  'rounded-lg p-2 text-zinc-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-400'
-
+/* ============================================================
+   CONSTANTS
+   ============================================================ */
 const EMPTY_FORM = {
   project_id: '', title: '', description: '', status: 'todo', priority: 'medium', due_date: '',
 }
@@ -42,22 +42,10 @@ const PRIORITY_OPTIONS = [
 const FILTER_OPTIONS = [{ value: 'all', label: 'All' }, ...STATUS_OPTIONS]
 
 const STATUS_STYLES = {
-  todo: {
-    badge: 'bg-zinc-100 text-zinc-700 ring-zinc-500/20 dark:bg-zinc-700/40 dark:text-zinc-300 dark:ring-zinc-500/30',
-    dot: 'bg-zinc-400',
-  },
-  in_progress: {
-    badge: 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-400/20',
-    dot: 'bg-blue-500',
-  },
-  review: {
-    badge: 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-400/20',
-    dot: 'bg-amber-500',
-  },
-  done: {
-    badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-400/20',
-    dot: 'bg-emerald-500',
-  },
+  todo: { badge: 'bg-zinc-100 text-zinc-700 ring-zinc-500/20 dark:bg-zinc-700/40 dark:text-zinc-300 dark:ring-zinc-500/30', dot: 'bg-zinc-400' },
+  in_progress: { badge: 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-400/20', dot: 'bg-blue-500' },
+  review: { badge: 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-400/20', dot: 'bg-amber-500' },
+  done: { badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-400/20', dot: 'bg-emerald-500' },
 }
 const DEFAULT_STATUS = {
   badge: 'bg-zinc-100 text-zinc-700 ring-zinc-500/20 dark:bg-zinc-800 dark:text-zinc-300',
@@ -65,9 +53,9 @@ const DEFAULT_STATUS = {
 }
 
 const PRIORITY_STYLES = {
-  low: { dot: 'bg-zinc-400', text: 'text-zinc-600 dark:text-zinc-400' },
-  medium: { dot: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-400' },
-  high: { dot: 'bg-rose-500', text: 'text-rose-700 dark:text-rose-400' },
+  low: { dot: 'bg-zinc-400', text: 'text-zinc-600 dark:text-zinc-400', badge: 'bg-zinc-100 text-zinc-700 ring-zinc-500/15 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-700' },
+  medium: { dot: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-400', badge: 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-400/20' },
+  high: { dot: 'bg-rose-500', text: 'text-rose-700 dark:text-rose-400', badge: 'bg-rose-50 text-rose-700 ring-rose-600/20 dark:bg-rose-500/10 dark:text-rose-400 dark:ring-rose-400/20' },
 }
 
 const TAG_TONES = {
@@ -85,8 +73,6 @@ const priorityLabel = (priority) =>
 /* ============================================================
    DATE HELPERS
    ============================================================ */
-
-// Parse 'YYYY-MM-DD' as a local calendar date (avoids UTC off-by-one)
 function parseDate(value) {
   if (!value) return null
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
@@ -111,6 +97,13 @@ function isOverdue(task, today) {
   return Boolean(due) && task.status !== 'done' && due < today
 }
 
+function toISO(d) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
 /* ============================================================
    PRESENTATIONAL HELPERS
    ============================================================ */
@@ -128,7 +121,7 @@ function PriorityBadge({ priority }) {
   if (!priority) return <span className="text-xs text-zinc-400 dark:text-zinc-500">—</span>
   const s = PRIORITY_STYLES[priority] || PRIORITY_STYLES.low
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-medium ${s.text}`}>
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${s.badge}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} aria-hidden="true" />
       {priorityLabel(priority)}
     </span>
@@ -143,18 +136,28 @@ function Tag({ tone, children }) {
   )
 }
 
-function TaskCheck({ done }) {
+function TaskCheck({ done, onToggle, disabled = false, title }) {
+  const interactive = typeof onToggle === 'function'
+  const base = 'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors'
+  const state = done
+    ? 'border-emerald-500 bg-emerald-500 text-white'
+    : 'border-zinc-300 text-transparent dark:border-zinc-600'
+  const inner = <CheckSquare size={11} strokeWidth={3} />
+
+  if (!interactive) return <span aria-hidden="true" className={`${base} ${state}`}>{inner}</span>
+
   return (
-    <span
-      aria-hidden="true"
-      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
-        done
-          ? 'border-emerald-500 bg-emerald-500 text-white'
-          : 'border-zinc-300 text-transparent dark:border-zinc-600'
-      }`}
+    <button
+      type="button"
+      onClick={onToggle}
+      disabled={disabled}
+      title={title || (done ? 'Mark as to do' : 'Mark as done')}
+      aria-label={title || (done ? 'Mark as to do' : 'Mark as done')}
+      aria-pressed={done}
+      className={`${base} ${state} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 hover:border-emerald-400 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-zinc-900`}
     >
-      <CheckSquare size={11} strokeWidth={3} />
-    </span>
+      {inner}
+    </button>
   )
 }
 
@@ -182,20 +185,11 @@ function DueCell({ task, today }) {
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
-      <span
-        className={`inline-flex items-center gap-1.5 text-[12.5px] tabular-nums ${
-          overdue ? 'font-medium text-rose-600 dark:text-rose-400' : 'text-zinc-600 dark:text-zinc-400'
-        }`}
-      >
+      <span className={`inline-flex items-center gap-1.5 text-[12.5px] tabular-nums ${overdue ? 'font-medium text-rose-600 dark:text-rose-400' : 'text-zinc-600 dark:text-zinc-400'}`}>
         <Calendar size={13} aria-hidden="true" className={`shrink-0 ${overdue ? 'text-rose-500' : 'text-zinc-400'}`} />
         {fmtDate(task.due_date)}
       </span>
-      {overdue && (
-        <Tag tone="rose">
-          <AlertCircle size={10} aria-hidden="true" />
-          Overdue
-        </Tag>
-      )}
+      {overdue && <Tag tone="rose"><AlertCircle size={10} aria-hidden="true" /> Overdue</Tag>}
       {dueToday && <Tag tone="amber">Today</Tag>}
     </div>
   )
@@ -213,22 +207,16 @@ function ProjectCell({ name }) {
 
 function RowActions({ name, onEdit, onDelete }) {
   return (
-    <div className="flex items-center justify-end gap-0.5">
+    <div className="flex justify-end gap-1">
       <button
-        type="button"
-        onClick={onEdit}
-        title="Edit"
-        aria-label={`Edit task ${name || ''}`.trim()}
-        className={`${ICON_BTN} hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-400`}
+        type="button" onClick={onEdit} title="Edit" aria-label={`Edit task ${name || ''}`.trim()}
+        className={`p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors ${FOCUS}`}
       >
         <Pencil size={15} />
       </button>
       <button
-        type="button"
-        onClick={onDelete}
-        title="Delete"
-        aria-label={`Delete task ${name || ''}`.trim()}
-        className={`${ICON_BTN} hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10 dark:hover:text-rose-400`}
+        type="button" onClick={onDelete} title="Delete" aria-label={`Delete task ${name || ''}`.trim()}
+        className={`p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors ${FOCUS}`}
       >
         <Trash2 size={15} />
       </button>
@@ -236,32 +224,21 @@ function RowActions({ name, onEdit, onDelete }) {
   )
 }
 
-function FieldLabel({ htmlFor, icon: Icon, optional = false, children }) {
-  return (
-    <label
-      htmlFor={htmlFor}
-      className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-zinc-700 dark:text-zinc-300"
-    >
-      {Icon && <Icon size={13} className="text-zinc-400" aria-hidden="true" />}
-      {children}
-      {optional && <span className="font-normal text-zinc-400">(optional)</span>}
-    </label>
-  )
-}
-
-function SelectField({ id, label, icon, optional = false, children, ...props }) {
+function SelectField({ id, label, icon: Icon, optional = false, children, ...props }) {
   return (
     <div>
-      <FieldLabel htmlFor={id} icon={icon} optional={optional}>{label}</FieldLabel>
+      <label htmlFor={id} className={LABEL}>
+        <span className="inline-flex items-center gap-1.5">
+          {Icon && <Icon size={13} className="text-zinc-400" aria-hidden="true" />}
+          {label}
+          {optional && <span className="text-zinc-400 font-normal">(optional)</span>}
+        </span>
+      </label>
       <div className="relative">
         <select id={id} className={`${INPUT} appearance-none pr-9`} {...props}>
           {children}
         </select>
-        <ChevronDown
-          size={15}
-          aria-hidden="true"
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
-        />
+        <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400" />
       </div>
     </div>
   )
@@ -294,19 +271,55 @@ function EmptyState({ hasAnyTasks, showClear, onClear }) {
         {hasAnyTasks ? 'No tasks match your filters' : 'No tasks yet'}
       </p>
       <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-        {hasAnyTasks
-          ? 'Try a different search term or status.'
-          : 'Add your first task to start tracking execution.'}
+        {hasAnyTasks ? 'Try a different search term or status.' : 'Add your first task to start tracking execution.'}
       </p>
       {showClear && (
-        <button
-          type="button"
-          onClick={onClear}
-          className="mt-3 rounded-lg px-2 py-1 text-sm font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-400 dark:hover:bg-indigo-500/10"
-        >
-          Clear filters
+        <button type="button" onClick={onClear} className={`mt-3 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 dark:text-indigo-400 dark:hover:bg-indigo-500/10 ${FOCUS}`}>
+          <RotateCcw size={13} aria-hidden="true" /> Clear filters
         </button>
       )}
+    </div>
+  )
+}
+
+function ExecutionSummary({ tasks, today }) {
+  const total = tasks.length
+  if (total === 0) return null
+  const overdue = tasks.filter((t) => isOverdue(t, today)).length
+  const weekAgo = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000)
+  const doneThisWeek = tasks.filter((t) => {
+    if (t.status !== 'done') return false
+    const due = parseDate(t.due_date)
+    return due && due >= weekAgo && due <= today
+  }).length
+  const unassigned = tasks.filter((t) => !t.project_id).length
+
+  return (
+    <div className="border-b border-zinc-200/70 bg-zinc-50/40 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/20">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+        <span className="font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Execution</span>
+        <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+          <Check size={11} aria-hidden="true" className="text-zinc-400" />
+          <span>Total</span>
+          <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{total}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+          <Clock size={11} aria-hidden="true" className="text-emerald-500" />
+          <span>Done this week</span>
+          <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{doneThisWeek}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+          <FolderKanban size={11} aria-hidden="true" className="text-zinc-400" />
+          <span>Unassigned</span>
+          <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{unassigned}</span>
+        </span>
+        {overdue > 0 && (
+          <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+            <AlertCircle size={11} aria-hidden="true" />
+            <span className="font-medium">{overdue} overdue</span>
+          </span>
+        )}
+      </div>
     </div>
   )
 }
@@ -323,8 +336,13 @@ export default function Tasks() {
   const [submitting, setSubmitting] = useState(false)
   const [formData, setFormData] = useState(EMPTY_FORM)
 
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+
+  const [togglingId, setTogglingId] = useState(null)
 
   /* ---------- Data ---------- */
   const fetchTasks = useCallback(async () => {
@@ -358,11 +376,12 @@ export default function Tasks() {
     fetchProjects()
   }, [fetchTasks, fetchProjects])
 
-  /* ---------- Modal: Esc to close + scroll lock ---------- */
+  /* ---------- Modal: Esc + scroll lock ---------- */
   useEffect(() => {
-    if (!isModalOpen) return
+    const open = isModalOpen || !!deleteTarget
+    if (!open) return
     const onKey = (e) => {
-      if (e.key === 'Escape' && !submitting) setIsModalOpen(false)
+      if (e.key === 'Escape') { setIsModalOpen(false); setDeleteTarget(null) }
     }
     window.addEventListener('keydown', onKey)
     const prevOverflow = document.body.style.overflow
@@ -371,7 +390,7 @@ export default function Tasks() {
       window.removeEventListener('keydown', onKey)
       document.body.style.overflow = prevOverflow
     }
-  }, [isModalOpen, submitting])
+  }, [isModalOpen, deleteTarget])
 
   /* ---------- Modal open ---------- */
   function openModal(task = null) {
@@ -430,15 +449,42 @@ export default function Tasks() {
   }
 
   /* ---------- Delete ---------- */
-  async function handleDelete(id) {
-    if (!window.confirm('Delete this task?')) return
+  function handleDelete(id, name) {
+    setDeleteTarget({ id, name })
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
     try {
-      const { error } = await supabase.from('tasks').delete().eq('id', id)
+      const { error } = await supabase.from('tasks').delete().eq('id', deleteTarget.id)
       if (error) throw error
       toast.success('Task deleted')
+      setDeleteTarget(null)
       fetchTasks()
     } catch (error) {
       toast.error(error.message)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  /* ---------- Quick-toggle done ---------- */
+  async function handleToggleDone(task) {
+    if (togglingId) return
+    const next = task.status === 'done' ? 'todo' : 'done'
+    try {
+      setTogglingId(task.id)
+      setTasks((list) => list.map((t) => (t.id === task.id ? { ...t, status: next } : t)))
+      const { error } = await supabase.from('tasks').update({ status: next }).eq('id', task.id)
+      if (error) throw error
+      toast.success(next === 'done' ? 'Marked done' : 'Moved back to to do')
+      fetchTasks()
+    } catch (error) {
+      toast.error(error.message)
+      setTasks((list) => list.map((t) => (t.id === task.id ? { ...t, status: task.status } : t)))
+    } finally {
+      setTogglingId(null)
     }
   }
 
@@ -474,54 +520,66 @@ export default function Tasks() {
   const hasActiveFilters = Boolean(searchTerm.trim()) || statusFilter !== 'all'
   const clearFilters = () => { setSearchTerm(''); setStatusFilter('all') }
 
+  /* ---------- Due-date quick chips ---------- */
+  const setDueDate = (isoOrEmpty) => setFormData((f) => ({ ...f, due_date: isoOrEmpty }))
+  const todayISO = toISO(today)
+  const tomorrowISO = toISO(new Date(today.getTime() + 24 * 60 * 60 * 1000))
+  const nextWeekISO = toISO(new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000))
+
   /* ============================================================
      RENDER
      ============================================================ */
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6 pb-12 animate-fade-up">
+    <div className="max-w-[1600px] mx-auto space-y-6 pb-10">
 
       {/* ---------- Header ---------- */}
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-indigo-600 dark:text-indigo-400">
+      <motion.div
+        initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: EASE }}
+        className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4"
+      >
+        <div>
+          <p className="text-[11px] font-mono font-medium uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
             Execution
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 md:text-3xl dark:text-white">
+          <h1 className="text-[26px] md:text-[32px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1">
             Tasks
           </h1>
-          <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
-            <span className="font-medium tabular-nums text-zinc-700 dark:text-zinc-300">{tasks.length}</span> total
+          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 flex items-center gap-1.5 flex-wrap">
+            <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">{tasks.length}</span> total
             {hasActiveFilters && (
               <>
-                <span className="mx-1.5 text-zinc-300 dark:text-zinc-600">·</span>
-                <span className="font-medium tabular-nums text-zinc-700 dark:text-zinc-300">{filteredTasks.length}</span> shown
+                <span className="text-zinc-300 dark:text-zinc-600">·</span>
+                <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">{filteredTasks.length}</span> shown
               </>
             )}
             {overdueCount > 0 && (
               <>
-                <span className="mx-1.5 text-zinc-300 dark:text-zinc-600">·</span>
+                <span className="text-zinc-300 dark:text-zinc-600">·</span>
                 <span className="font-medium tabular-nums text-rose-600 dark:text-rose-400">{overdueCount} overdue</span>
               </>
             )}
           </p>
         </div>
-
         <button
           type="button"
           onClick={() => openModal()}
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-sm font-medium text-white shadow-sm shadow-indigo-500/20 transition-colors hover:bg-indigo-700 active:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950"
+          className={`inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-medium px-4 py-2.5 rounded-xl shadow-sm shadow-indigo-500/20 active:scale-[0.98] transition-all ${FOCUS}`}
         >
-          <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
-          Add Task
+          <Plus size={16} strokeWidth={2.5} /> Add Task
         </button>
-      </header>
+      </motion.div>
 
-      {/* ---------- Table card (toolbar + body) ---------- */}
-      <section className={`${CARD} overflow-hidden`}>
+      {/* ---------- Table card ---------- */}
+      <section className={CARD}>
+
+        {!loading && tasks.length > 0 && (
+          <ExecutionSummary tasks={tasks} today={today} />
+        )}
 
         {/* Toolbar */}
-        <div className="flex flex-col gap-3 border-b border-zinc-200/70 p-4 lg:flex-row lg:items-center lg:justify-between dark:border-zinc-800">
-          <div className="min-w-0 lg:max-w-md lg:flex-1">
+        <div className="flex flex-col gap-3 border-b border-zinc-200/70 p-4 md:flex-row md:items-center md:justify-between dark:border-zinc-800">
+          <div className="min-w-0 md:max-w-md md:flex-1">
             <SearchFilter
               searchTerm={searchTerm}
               setSearchTerm={setSearchTerm}
@@ -532,30 +590,19 @@ export default function Tasks() {
           <div
             role="group"
             aria-label="Filter by status"
-            className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-0.5 lg:mx-0 lg:px-0"
+            className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-0.5 md:mx-0 md:px-0"
           >
             {FILTER_OPTIONS.map((opt) => {
               const active = statusFilter === opt.value
               return (
                 <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setStatusFilter(opt.value)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                    active
-                      ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
-                      : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  key={opt.value} type="button" aria-pressed={active} onClick={() => setStatusFilter(opt.value)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${FOCUS} ${
+                    active ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
                   }`}
                 >
                   {opt.label}
-                  <span
-                    className={`rounded-full px-1.5 text-[10px] tabular-nums ${
-                      active
-                        ? 'bg-white/20 dark:bg-zinc-900/10'
-                        : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
-                    }`}
-                  >
+                  <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${active ? 'bg-white/20 dark:bg-zinc-900/10' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'}`}>
                     {statusCounts[opt.value] ?? 0}
                   </span>
                 </button>
@@ -581,7 +628,12 @@ export default function Tasks() {
                 <li key={t.id} className="p-4">
                   <div className="flex gap-3.5">
                     <div className="pt-0.5">
-                      <TaskCheck done={t.status === 'done'} />
+                      <TaskCheck
+                        done={t.status === 'done'}
+                        onToggle={() => handleToggleDone(t)}
+                        disabled={togglingId === t.id}
+                        title={t.status === 'done' ? `Mark "${t.title}" as to do` : `Mark "${t.title}" as done`}
+                      />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
@@ -589,10 +641,10 @@ export default function Tasks() {
                         <RowActions
                           name={t.title}
                           onEdit={() => openModal(t)}
-                          onDelete={() => handleDelete(t.id)}
+                          onDelete={() => handleDelete(t.id, t.title)}
                         />
                       </div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
                         <StatusBadge status={t.status} />
                         <PriorityBadge priority={t.priority} />
                       </div>
@@ -601,7 +653,7 @@ export default function Tasks() {
                           {t.description}
                         </p>
                       )}
-                      <div className="mt-3 flex flex-col gap-2">
+                      <div className="mt-3 grid grid-cols-1 gap-2 xs:grid-cols-2">
                         <ProjectCell name={t.projects?.name} />
                         <DueCell task={t} today={today} />
                       </div>
@@ -615,59 +667,62 @@ export default function Tasks() {
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[860px] border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-zinc-200/70 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-800/40">
+                  <tr className="bg-zinc-50/70 dark:bg-zinc-800/40 border-b border-zinc-200/70 dark:border-zinc-800">
                     <th scope="col" className={`${TH} pl-5`}>Task</th>
                     <th scope="col" className={TH}>Project</th>
                     <th scope="col" className={TH}>Status</th>
                     <th scope="col" className={TH}>Priority</th>
                     <th scope="col" className={TH}>Due date</th>
-                    <th scope="col" className={`${TH} pr-5 text-right`}>Actions</th>
+                    <th scope="col" className={`${TH} pr-5 text-right`}>
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                  {filteredTasks.map((t) => (
-                    <tr key={t.id} className="group transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-800/30">
-                      <td className="py-3 pl-5 pr-4">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <TaskCheck done={t.status === 'done'} />
-                          <div className="min-w-0">
-                            <TaskTitle task={t} className="max-w-[300px]" />
-                            {t.description && (
-                              <p className="max-w-[320px] truncate text-xs text-zinc-500 dark:text-zinc-400" title={t.description}>
-                                {t.description}
-                              </p>
-                            )}
+                  {filteredTasks.map((t) => {
+                    const overdue = isOverdue(t, today)
+                    const done = t.status === 'done'
+                    return (
+                      <tr
+                        key={t.id}
+                        className={`group hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition-colors ${done ? 'opacity-75' : ''}`}
+                      >
+                        <td className={`relative py-3 pl-5 pr-4 align-middle ${overdue ? 'before:absolute before:left-0 before:top-0 before:h-full before:w-0.5 before:bg-rose-500/70' : ''}`}>
+                          <div className="flex items-center gap-3 min-w-0">
+                            <TaskCheck
+                              done={done}
+                              onToggle={() => handleToggleDone(t)}
+                              disabled={togglingId === t.id}
+                              title={done ? `Mark "${t.title}" as to do` : `Mark "${t.title}" as done`}
+                            />
+                            <div className="min-w-0">
+                              <TaskTitle task={t} className="max-w-[300px]" />
+                              {t.description && (
+                                <p className="max-w-[320px] truncate text-xs text-zinc-500 dark:text-zinc-400" title={t.description}>
+                                  {t.description}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      <td className="px-4 py-3">
-                        <ProjectCell name={t.projects?.name} />
-                      </td>
+                        <td className="px-4 py-3 align-middle"><ProjectCell name={t.projects?.name} /></td>
+                        <td className="px-4 py-3 align-middle"><StatusBadge status={t.status} /></td>
+                        <td className="px-4 py-3 align-middle"><PriorityBadge priority={t.priority} /></td>
+                        <td className="px-4 py-3 align-middle"><DueCell task={t} today={today} /></td>
 
-                      <td className="px-4 py-3">
-                        <StatusBadge status={t.status} />
-                      </td>
-
-                      <td className="px-4 py-3">
-                        <PriorityBadge priority={t.priority} />
-                      </td>
-
-                      <td className="px-4 py-3">
-                        <DueCell task={t} today={today} />
-                      </td>
-
-                      <td className="py-3 pl-4 pr-5">
-                        <div className="opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                          <RowActions
-                            name={t.title}
-                            onEdit={() => openModal(t)}
-                            onDelete={() => handleDelete(t.id)}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        <td className="py-3 pl-4 pr-5 align-middle">
+                          <div className="opacity-100 sm:opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                            <RowActions
+                              name={t.title}
+                              onEdit={() => openModal(t)}
+                              onDelete={() => handleDelete(t.id, t.title)}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -675,62 +730,63 @@ export default function Tasks() {
         )}
       </section>
 
-      {/* ---------- Add / Edit modal ---------- */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/50 backdrop-blur-sm sm:items-center sm:p-4"
-          onClick={(e) => { if (e.target === e.currentTarget && !submitting) setIsModalOpen(false) }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="task-modal-title"
-            className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-zinc-200/70 bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl dark:border-zinc-800 dark:bg-zinc-900"
+      {/* ---------- ADD/EDIT MODAL — Customers style (1:1) ---------- */}
+      <AnimatePresence>
+        {isModalOpen && (
+          <motion.div
+            key="task-modal"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/50 backdrop-blur-sm"
+            onClick={(e) => { if (e.target === e.currentTarget && !submitting) setIsModalOpen(false) }}
           >
-            {/* Header */}
-            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-zinc-200/70 px-5 py-4 dark:border-zinc-800">
-              <div className="min-w-0">
-                <h2 id="task-modal-title" className="text-base font-semibold tracking-tight text-zinc-900 dark:text-white">
-                  {editingId ? 'Edit task' : 'Add task'}
-                </h2>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  {editingId ? 'Update the task details below.' : 'Define a task and assign it to a project.'}
-                </p>
+            <motion.div
+              initial={{ scale: 0.97, y: 8, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.97, y: 8, opacity: 0 }}
+              transition={{ duration: 0.18, ease: EASE }}
+              role="dialog" aria-modal="true"
+              className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl shadow-zinc-950/20 w-full max-w-md border border-zinc-200/70 dark:border-zinc-800 max-h-[90vh] flex flex-col"
+            >
+              {/* Header — with icon preview */}
+              <div className="flex justify-between items-start gap-3 p-5 border-b border-zinc-200/70 dark:border-zinc-800 flex-shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-sm ${formData.status === 'done' ? 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-emerald-500/25' : 'bg-gradient-to-br from-indigo-500 to-violet-600 shadow-indigo-500/25'}`}>
+                    <CheckSquare size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
+                      {editingId ? 'Edit Task' : 'Add Task'}
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+                      {editingId ? 'Update the task details below.' : 'Define a task and assign it to a project.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setIsModalOpen(false)}
+                  className={`p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors flex-shrink-0 ${FOCUS}`}
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                aria-label="Close"
-                className="-mr-1 rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
 
-            <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col" aria-busy={submitting}>
-              {/* Scrollable fields */}
-              <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
+              {/* Form */}
+              <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
+
                 <div>
-                  <FieldLabel htmlFor="task-title">Task title</FieldLabel>
+                  <label htmlFor="task-title" className={LABEL}>Task Title</label>
                   <input
-                    id="task-title"
-                    required
-                    autoFocus
-                    type="text"
-                    value={formData.title}
+                    id="task-title" required autoFocus type="text" value={formData.title}
                     onChange={setField('title')}
-                    placeholder="e.g. Finalize listing photos"
                     className={INPUT}
+                    placeholder="e.g. Finalize listing photos"
                   />
                 </div>
 
                 <SelectField
-                  id="task-project"
-                  label="Project"
-                  icon={FolderKanban}
-                  optional
-                  value={formData.project_id}
-                  onChange={setField('project_id')}
+                  id="task-project" label="Project" icon={FolderKanban} optional
+                  value={formData.project_id} onChange={setField('project_id')}
                 >
                   <option value="">No project</option>
                   {projects.map((p) => (
@@ -740,10 +796,8 @@ export default function Tasks() {
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <SelectField
-                    id="task-status"
-                    label="Status"
-                    value={formData.status}
-                    onChange={setField('status')}
+                    id="task-status" label="Status"
+                    value={formData.status} onChange={setField('status')}
                   >
                     {STATUS_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>{o.label}</option>
@@ -751,11 +805,8 @@ export default function Tasks() {
                   </SelectField>
 
                   <SelectField
-                    id="task-priority"
-                    label="Priority"
-                    icon={Flag}
-                    value={formData.priority}
-                    onChange={setField('priority')}
+                    id="task-priority" label="Priority" icon={Flag}
+                    value={formData.priority} onChange={setField('priority')}
                   >
                     {PRIORITY_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>{o.label}</option>
@@ -764,43 +815,133 @@ export default function Tasks() {
                 </div>
 
                 <div>
-                  <FieldLabel htmlFor="task-due" icon={Calendar}>Due date</FieldLabel>
+                  <label htmlFor="task-due" className={LABEL}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Calendar size={13} className="text-zinc-400" aria-hidden="true" />
+                      Due Date
+                    </span>
+                  </label>
                   <input
-                    id="task-due"
-                    type="date"
-                    value={formData.due_date}
+                    id="task-due" type="date" value={formData.due_date}
                     onChange={setField('due_date')}
                     className={`${INPUT} tabular-nums`}
                   />
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button" onClick={() => setDueDate(todayISO)}
+                      className={`rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 ${FOCUS}`}
+                    >
+                      Today
+                    </button>
+                    <button
+                      type="button" onClick={() => setDueDate(tomorrowISO)}
+                      className={`rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 ${FOCUS}`}
+                    >
+                      Tomorrow
+                    </button>
+                    <button
+                      type="button" onClick={() => setDueDate(nextWeekISO)}
+                      className={`rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 ${FOCUS}`}
+                    >
+                      +1 week
+                    </button>
+                    {formData.due_date && (
+                      <button
+                        type="button" onClick={() => setDueDate('')}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 ${FOCUS}`}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div>
-                  <FieldLabel htmlFor="task-description">Description</FieldLabel>
+                  <label htmlFor="task-description" className={LABEL}>
+                    Description <span className="text-zinc-400 font-normal">(optional)</span>
+                  </label>
                   <textarea
-                    id="task-description"
-                    rows={3}
-                    value={formData.description}
+                    id="task-description" rows="3" value={formData.description}
                     onChange={setField('description')}
-                    placeholder="Add details, acceptance criteria, or notes…"
                     className={`${INPUT} resize-none`}
+                    placeholder="Add details, acceptance criteria, or notes…"
                   />
                 </div>
-              </div>
 
-              {/* Footer (always visible) */}
-              <div className="shrink-0 border-t border-zinc-200/70 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900">
+                {editingId && formData.status === 'done' && (
+                  <p className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
+                    <Check size={12} aria-hidden="true" /> This task is currently marked done.
+                  </p>
+                )}
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className={`flex-1 text-sm font-medium py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors ${FOCUS}`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    disabled={submitting} type="submit"
+                    className={`flex-[2] inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-medium py-2.5 rounded-xl shadow-sm shadow-indigo-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all ${FOCUS}`}
+                  >
+                    {submitting && <Loader2 size={15} className="animate-spin" />}
+                    {submitting ? 'Saving...' : 'Save Task'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ---------- DELETE CONFIRMATION MODAL — Customers style (1:1) ---------- */}
+      <AnimatePresence>
+        {deleteTarget && (
+          <motion.div
+            key="delete-modal"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/50 backdrop-blur-sm"
+            onClick={(e) => { if (e.target === e.currentTarget) setDeleteTarget(null) }}
+          >
+            <motion.div
+              initial={{ scale: 0.97, y: 8, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.97, y: 8, opacity: 0 }}
+              transition={{ duration: 0.18, ease: EASE }}
+              role="alertdialog" aria-modal="true" aria-label="Confirm delete"
+              className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl shadow-zinc-950/20 w-full max-w-sm p-5 border border-zinc-200/70 dark:border-zinc-800"
+            >
+              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-3">
+                <Trash2 size={18} />
+              </div>
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">Delete task</h3>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
+                Delete task{' '}
+                <span className="font-semibold text-zinc-800 dark:text-zinc-200">"{deleteTarget.name}"</span>?
+              </p>
+              <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-2">This action cannot be undone.</p>
+              <div className="flex gap-2 mt-5">
                 <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-500/20 transition-colors hover:bg-indigo-700 active:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-zinc-900"
+                  onClick={() => setDeleteTarget(null)}
+                  className={`flex-1 text-sm font-medium py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors ${FOCUS}`}
                 >
-                  {submitting ? 'Saving...' : 'Save task'}
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmDelete}
+                  disabled={deleting}
+                  className={`flex-1 inline-flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium py-2.5 rounded-xl shadow-sm shadow-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${FOCUS}`}
+                >
+                  {deleting && <Loader2 size={15} className="animate-spin" />}
+                  {deleting ? 'Deleting...' : 'Delete'}
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
